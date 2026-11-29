@@ -2,16 +2,18 @@
  * Dedicated Answer Page Logic (answer.js).
  */
 
-import { askQuestion } from "./api.js";
+import { askQuestion, openAnswer } from "./api.js";
 
 const escapeHtml = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 
-const GENERATOR_LABELS = { groq: "Groq", ollama: "Ollama", mock: "Offline extractive" };
+const GENERATOR_LABELS = { groq: "Groq", ollama: "Ollama", mock: "Offline extractive", verbatim: "Word for word" };
+const ORIGIN_LABELS = { prescription: "From your prescription", report: "From your report", database: "From the HealthNest database", wikipedia: "From Wikipedia" };
+const SUPPORT_LABELS = { verbatim: "Word for word", supported: "Supported" };
 
 document.addEventListener("DOMContentLoaded", async () => {
   const urlParams = new URLSearchParams(window.location.search);
-  const question = urlParams.get("q");
+  const question = urlParams.get("q") || sessionStorage.getItem("hn_question");
 
   const queryTitle = document.getElementById("queryTitle");
   const tagRetriever = document.getElementById("tagRetriever");
@@ -38,6 +40,31 @@ document.addEventListener("DOMContentLoaded", async () => {
   const model = localStorage.getItem("hn_model") || null; // null -> server default
   const enableAbstain = localStorage.getItem("hn_abstain") !== "false";
   const enableChecker = localStorage.getItem("hn_checker") !== "false";
+
+  const linkSelect = document.getElementById("linkMode");
+  const tagMemory = document.getElementById("tagMemory");
+  const permissionContainer = document.getElementById("permissionContainer");
+  const savedMode = localStorage.getItem("hn_link");
+  if ([...linkSelect.options].some((o) => o.value === savedMode)) linkSelect.value = savedMode;
+  linkSelect.addEventListener("change", () => {
+    localStorage.setItem("hn_link", linkSelect.value);
+    if (!urlParams.get("q")) sessionStorage.setItem("hn_question", question);
+    window.location.reload();
+  });
+
+  // Rocchio feedback marks for the sources on screen: chunk_id -> "relevant" | "non_relevant".
+  // Declared before the first answer is drawn, because renderAnswerData() resets it.
+  const marks = new Map();
+
+  const payload = {
+    question,
+    retriever,
+    top_k: topK,
+    model,
+    enable_abstain: enableAbstain,
+    enable_checker: enableChecker,
+    link_mode: linkSelect.value
+  };
 
   tagRetriever.textContent = `Retriever: ${retriever.toUpperCase()}`;
   tagModel.textContent = "Model: loading...";
@@ -69,14 +96,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }, 1150);
 
   try {
-    const data = await askQuestion({
-      question,
-      retriever,
-      top_k: topK,
-      model,
-      enable_abstain: enableAbstain,
-      enable_checker: enableChecker
-    });
+    const data = await askQuestion(payload);
 
     const elapsed = Date.now() - startTime;
     if (elapsed < minLoadTime) {
@@ -105,7 +125,19 @@ document.addEventListener("DOMContentLoaded", async () => {
   function renderAnswerData(data) {
     tagStatus.textContent = `Status: ${data.status.toUpperCase()}`;
     const engine = GENERATOR_LABELS[data.generator];
-    tagModel.textContent = engine ? `Model: ${data.model} (${engine})` : `Model: ${data.model}`;
+    tagModel.textContent = data.local_only ? `Model: ${engine || "local"} (this computer)` : engine ? `Model: ${data.model} (${engine})` : `Model: ${data.model}`;
+    tagMemory.hidden = !data.memory_used;
+    renderSpelling(data);
+    const fb = (data.inspector && data.inspector.feedback) || {};
+    document.getElementById("tagFeedback").hidden = !(fb.applied && fb.mode === "explicit");
+    document.getElementById("inspectorFeedback").textContent = fb.applied
+      ? `Rocchio feedback (${fb.mode}): ${fb.relevant.length} relevant, ${fb.non_relevant.length} not relevant` +
+        (fb.added_terms && fb.added_terms.length ? `; words added to the search: ${fb.added_terms.join(", ")}` : "")
+      : "";
+    marks.clear();
+    updateFeedbackBar();
+    renderRelated(data.related || []);
+    renderPermission(data);
 
     // Emergency Banner
     if (data.emergency_banner) {
@@ -117,7 +149,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     // Answer Badge
-    if (data.status === "abstained") {
+    if (data.status === "out_of_scope") {
+      answerStatusBadge.className = "answer-badge badge-not-found";
+      answerStatusBadge.textContent = "Out of scope";
+    } else if (data.status === "abstained") {
       answerStatusBadge.className = "answer-badge badge-not-found";
       answerStatusBadge.textContent = "Abstained (I don't know)";
     } else if (data.status === "self_harm") {
@@ -140,6 +175,21 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
+    if (data.status === "out_of_scope") {
+      sentencesContainer.innerHTML = `
+        <div class="stagger-item" style="background:#f9f9fb; padding:28px; border-radius:20px; border:1px solid var(--border-light);">
+          <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+            <i class="fa-solid fa-circle-info" style="color:#888888; font-size:1.2rem;"></i>
+            <h3 style="color:var(--text-pure); font-size:1.35rem; font-weight:800; letter-spacing:-0.02em;">This question is outside HealthNest's scope.</h3>
+          </div>
+          <p style="font-size:0.95rem; color:var(--text-muted); line-height:1.6;">
+            HealthNest answers health and medical questions only, such as symptoms, conditions, medicines, tests and treatments.
+          </p>
+        </div>`;
+      sourcesContainer.innerHTML = "<p class='stagger-item text-subtitle'>No medical pages were used.</p>";
+      return;
+    }
+
     if (data.status === "abstained") {
       const reason = data.abstain ? data.abstain.reason : "Insufficient evidence strength.";
       sentencesContainer.innerHTML = `
@@ -152,18 +202,36 @@ document.addEventListener("DOMContentLoaded", async () => {
             <strong>Abstention Reason:</strong> ${escapeHtml(reason)}
           </p>
           <div style="margin-top:14px; font-size:0.85rem; color:#888888;">
-            The indexed medical pages do not contain verified factual support for this specific inquiry.
+            ${data.wikipedia_query ? "The Wikipedia pages found do not answer this question." : "The indexed medical pages do not contain verified factual support for this specific inquiry."}
           </div>
         </div>
       `;
     } else {
+      if (data.memory_used) {
+        const lines = [...(data.remarks || [])];
+        if (data.sentences.some((s) => s.note)) lines.push("HealthNest compares a value only with the range printed beside it. It is not a diagnosis. A doctor must interpret your report.");
+        lines.forEach((text) => {
+          const p = document.createElement("p");
+          p.className = "report-remark";
+          p.textContent = text;
+          sentencesContainer.appendChild(p);
+        });
+      }
+      let lastOrigin = null;
       data.sentences.forEach((s, idx) => {
+        if (s.origin && s.origin !== lastOrigin) {
+          lastOrigin = s.origin;
+          const h = document.createElement("h3");
+          h.className = "origin-heading";
+          h.textContent = ORIGIN_LABELS[s.origin] || "";
+          sentencesContainer.appendChild(h);
+        }
         const sDiv = document.createElement("div");
         sDiv.className = "sentence-item stagger-item";
         sDiv.style.animationDelay = `${(idx * 0.08).toFixed(2)}s`;
 
         const badgeClass = s.support && s.support.supported ? "badge-supported" : "badge-not-found";
-        const badgeText = s.support && s.support.supported ? "Supported" : "Not Found In Source";
+        const badgeText = s.support && s.support.supported ? (SUPPORT_LABELS[s.support.badge] || "Supported") : "Not Found In Source";
 
         let citationHTML = "";
         if (s.citations && s.citations.length > 0) {
@@ -176,6 +244,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           <span>${escapeHtml(s.text)}</span>
           ${citationHTML}
           <span class="answer-badge ${badgeClass}" style="margin-left:12px; font-size:11px;">${badgeText}</span>
+          ${s.note ? `<p class="report-note">${escapeHtml(s.note)}</p>` : ""}
         `;
 
         sentencesContainer.appendChild(sDiv);
@@ -210,13 +279,18 @@ document.addEventListener("DOMContentLoaded", async () => {
           <div style="margin-bottom:10px;">
             <span style="font-weight:900; color:#111111; font-size:18px; margin-right:8px;">[${src.n}]</span>
             <strong style="font-size:18px; color:#111111;">${escapeHtml(src.question)}</strong>
+            <span class="origin-tag">${escapeHtml(ORIGIN_LABELS[src.origin] || "")}</span>
           </div>
-          <p style="font-size:15px; color:#475569; line-height:1.7;">${escapeHtml(src.text)}</p>
-          <div style="margin-top:14px; font-size:13px; color:#64748b; display:flex; gap:20px;">
-            <span>Retrieval Score: <strong>${src.score}</strong></span>
+          <p class="source-text" style="font-size:15px; color:#475569; line-height:1.7;">${escapeHtml(src.text)}</p>
+          ${src.url && src.url.startsWith("https://") ? `<p style="font-size:13px; margin-top:8px;"><a href="${escapeHtml(src.url)}" target="_blank" rel="noopener noreferrer">Read on Wikipedia</a> (CC BY-SA)</p>` : ""}
+          ${src.origin === "prescription" || src.origin === "report" ? "" : `<div style="margin-top:14px; font-size:13px; color:#64748b; display:flex; gap:20px; flex-wrap:wrap;">
+            <span>Retrieval Score: <strong>${escapeHtml(src.score)}</strong></span>
+            ${src.link ? `${src.link.pagerank !== undefined ? `<span>PageRank: <strong>${escapeHtml(src.link.pagerank)}</strong></span>` : ""}
+            <span>HITS authority / hub: <strong>${escapeHtml(src.link.authority)} / ${escapeHtml(src.link.hub)}</strong></span>` : ""}
             <span>Matched Terms: ${src.matched_terms && src.matched_terms.length ? escapeHtml(src.matched_terms.join(", ")) : "N/A"}</span>
-          </div>
+          </div>`}
         `;
+        if (src.origin === "database" && src.chunk_id) srcDiv.appendChild(feedbackButtons(src.chunk_id));
         sourcesContainer.appendChild(srcDiv);
       });
     }
@@ -226,6 +300,182 @@ document.addEventListener("DOMContentLoaded", async () => {
       document.getElementById("inspectorSparseList").innerHTML = (data.inspector.sparse_top5 || []).map((id) => `<li>${id}</li>`).join("");
       document.getElementById("inspectorDenseList").innerHTML = (data.inspector.dense_top5 || []).map((id) => `<li>${id}</li>`).join("");
       document.getElementById("inspectorFusedList").innerHTML = (data.inspector.fused_top5 || []).map((id) => `<li>${id}</li>`).join("");
+      const links = data.inspector.link_analysis || {};
+      const pages = data.wikipedia_pages || [];
+      const rows = (items) => items.length ? items.map((t) => `<li>${escapeHtml(t.topic)} <strong>${escapeHtml(t.score)}</strong></li>`).join("") : "<li>Not used for this answer</li>";
+      const wiki = (key) => pages.filter((p) => p[key] > 0).sort((x, y) => y[key] - x[key]).map((p) => ({ topic: p.title, score: p[key] }));
+      document.getElementById("inspectorPageRankList").innerHTML = rows(links.top_pagerank || []);
+      document.getElementById("inspectorAuthorityList").innerHTML = rows(links.top_authorities || wiki("authority"));
+      document.getElementById("inspectorHubList").innerHTML = rows(links.top_hubs || wiki("hub"));
     }
+  }
+
+  /**
+   * Rocchio relevance feedback ("More like this" / "Not relevant" on each database source).
+   * Marks are kept only in this page; "Refine results" asks the same question again with them, and the
+   * server moves the query towards the marked-relevant passages and away from the others
+   * (backend/ir/rocchio.py). Passages marked "Not relevant" are not shown again. Nothing is stored,
+   * and the refined search is not added to the search history a second time.
+   * Simulated on the evaluation questions this raised nDCG@10 on unseen results from 0.27 to 0.38
+   * (eval/model_comparison/rocchio_results.json).
+   */
+
+  function feedbackButtons(chunkId) {
+    const row = document.createElement("div");
+    row.className = "feedback-row";
+    [["relevant", "More like this"], ["non_relevant", "Not relevant"]].forEach(([kind, label]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "feedback-btn";
+      b.textContent = label;
+      b.dataset.kind = kind;
+      b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", () => {
+        if (marks.get(chunkId) === kind) marks.delete(chunkId);
+        else marks.set(chunkId, kind);
+        row.querySelectorAll(".feedback-btn").forEach((x) => x.setAttribute("aria-pressed", String(marks.get(chunkId) === x.dataset.kind)));
+        updateFeedbackBar();
+      });
+      row.appendChild(b);
+    });
+    return row;
+  }
+
+  function updateFeedbackBar() {
+    const bar = document.getElementById("feedbackBar");
+    bar.hidden = marks.size === 0;
+    const rel = [...marks.values()].filter((k) => k === "relevant").length;
+    document.getElementById("feedbackCount").textContent =
+      `${rel} marked useful, ${marks.size - rel} marked not relevant`;
+  }
+
+  document.getElementById("btnClearMarks").addEventListener("click", () => {
+    marks.clear();
+    document.querySelectorAll(".feedback-btn").forEach((x) => x.setAttribute("aria-pressed", "false"));
+    updateFeedbackBar();
+  });
+
+  document.getElementById("btnRefine").addEventListener("click", async (e) => {
+    const feedback = { relevant: [], non_relevant: [] };
+    marks.forEach((kind, id) => feedback[kind].push(id));
+    e.target.disabled = true;
+    e.target.textContent = "Refining…";
+    try {
+      renderAnswerData(await askQuestion({ ...payload, feedback, save_history: false }));
+      document.getElementById("answerCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      document.getElementById("feedbackCount").textContent = err.message;
+    } finally {
+      e.target.disabled = false;
+      e.target.textContent = "Refine results";
+    }
+  });
+
+  /**
+   * "Showing results for hemoglobin · Search instead for heomoglobin" when the server corrected a spelling
+   * (backend/ir/spelling.py), and "Wikipedia suggested ..." when Wikipedia's own suggestion was used.
+   */
+  function renderSpelling(data) {
+    const note = document.getElementById("spellingNote");
+    note.replaceChildren();
+    if (data.spelling) {
+      const strong = document.createElement("strong");
+      strong.textContent = data.spelling.corrected;
+      const again = document.createElement("button");
+      again.type = "button";
+      again.className = "link-btn";
+      again.textContent = data.spelling.original;
+      again.addEventListener("click", async () => {
+        again.disabled = true;
+        try {
+          renderAnswerData(await askQuestion({ ...payload, spell_correct: false, save_history: false }));
+        } catch (err) {
+          note.textContent = err.message;
+        }
+      });
+      note.append("Showing results for ", strong, ". Search instead for ", again);
+    } else if (data.wikipedia_suggestion) {
+      const strong = document.createElement("strong");
+      strong.textContent = data.wikipedia_suggestion;
+      note.append("Wikipedia found nothing for the words as typed, so it searched for ", strong, ".");
+    }
+    note.hidden = !note.childNodes.length;
+  }
+
+  /**
+   * One quiet line of related topics under the answer ("Related: A · B · C").
+   * The server picks them with topic-sensitive PageRank over the topic link graph (backend/ir/linkgraph.py).
+   * Hovering a topic shows which answer topic it was linked from. Clicking asks "What is <topic>?"
+   * through sessionStorage, so the question does not appear in the address bar.
+   * The IR Inspector gets one extra line explaining each choice (mutual or one-way link, lift score).
+   * Nothing is shown when the server returns no topics.
+   */
+  function renderRelated(related) {
+    const nav = document.getElementById("relatedTopics");
+    const note = document.getElementById("inspectorRelated");
+    nav.replaceChildren();
+    nav.hidden = !related.length;
+    note.textContent = related.length
+      ? `Related topics (topic-sensitive PageRank): ${related.map((r) => `${r.name} – ${r.link === "mutual" ? "pages mention each other" : "mentioned by this answer's page"}, lift ${r.lift}`).join("; ")}`
+      : "";
+    if (!related.length) return;
+    nav.append("Related: ");
+    related.forEach((r, i) => {
+      if (i) nav.append(" · ");
+      const a = document.createElement("a");
+      a.href = "/answer";
+      a.textContent = r.name;
+      a.title = r.via.length ? `Linked from ${r.via.join(" and ")}` : "Linked topic";
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        openAnswer(r.question);
+      });
+      nav.append(a);
+    });
+  }
+
+  /** Asks before anything is sent to Wikipedia; the user sees and can edit the exact words. */
+  function renderPermission(data) {
+    permissionContainer.replaceChildren();
+    const offer = data.wikipedia_offer;
+    if (!offer) return;
+    const box = document.createElement("div");
+    box.className = "permission-box";
+    box.innerHTML = `
+      <h3>Search Wikipedia instead?</h3>
+      <p id="permissionWhy"></p>
+      <input id="permissionQuery" type="text" maxlength="120" aria-label="Words to send to Wikipedia">
+      <p class="private-meta">Only these words go to Wikipedia. Your documents are not sent. Wikipedia is not medically reviewed.</p>
+      <div class="permission-actions" style="margin-top:0.8rem;">
+        <button type="button" class="btn-pill btn-outline" id="permissionYes">Yes, search Wikipedia</button>
+        <button type="button" class="btn-pill btn-white" id="permissionNo">No</button>
+      </div>
+      <p id="permissionMessage" class="private-message" role="status" aria-live="polite"></p>`;
+    permissionContainer.appendChild(box);
+    const missing = data.missing_medicines || [];
+    box.querySelector("#permissionWhy").textContent = missing.length
+      ? `HealthNest has no information that answers this for: ${missing.join(", ")}.`
+      : "HealthNest's database does not answer this question.";
+    const input = box.querySelector("#permissionQuery");
+    const message = box.querySelector("#permissionMessage");
+    const yes = box.querySelector("#permissionYes");
+    input.value = offer.query;
+    box.querySelector("#permissionNo").addEventListener("click", () => permissionContainer.replaceChildren());
+    yes.addEventListener("click", async () => {
+      const term = input.value.trim();
+      if (!term) {
+        message.textContent = "Enter the words to search for.";
+        return;
+      }
+      yes.disabled = true;
+      message.textContent = "Searching Wikipedia…";
+      try {
+        renderAnswerData(await askQuestion({ ...payload, allow_wikipedia: true, wikipedia_query: term }));
+      } catch (err) {
+        yes.disabled = false;
+        message.textContent = err.message;
+        message.classList.add("error");
+      }
+    });
   }
 });

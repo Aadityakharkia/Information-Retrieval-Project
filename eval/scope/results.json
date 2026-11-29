@@ -1,0 +1,29 @@
+{
+ "note": "Thresholds tuned on eval/scope/dev_questions.json. The extra Hinglish/Hindi medical words in backend/rag/scope.py were added after a first test run; without them 12 of 120 health questions were refused instead of 1, so the Hinglish/Hindi result is optimistic.",
+ "errors": [
+  {
+   "question": "I cannot pass stool easily, what should I do",
+   "group": "en",
+   "in_scope": false,
+   "reason": "The question is not about health.",
+   "health_similarity": 0.464,
+   "other_similarity": 0.403
+  }
+ ],
+ "en": {
+  "n": 40,
+  "in_scope": 39
+ },
+ "hinglish": {
+  "n": 40,
+  "in_scope": 40
+ },
+ "hindi": {
+  "n": 40,
+  "in_scope": 40
+ },
+ "off-topic": {
+  "n": 20,
+  "in_scope": 0
+ }
+}

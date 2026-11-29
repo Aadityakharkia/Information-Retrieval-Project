@@ -83,6 +83,52 @@ DENSE_BATCH_SIZE = 32
 RRF_K = 60
 HYBRID_ALPHA = 0.5  # Weight for sparse in weighted sum fusion (1-alpha for dense)
 
+# Link Analysis (PageRank / HITS over the topic-mention graph, see backend/ir/linkgraph.py)
+PAGERANK_DAMPING = 0.85
+HITS_NEIGHBOUR_CAP = 50        # in/out neighbours added per root topic
+LINK_MODES = ("off", "pagerank", "hits", "both")
+LINK_DEFAULT_MODE = "both"
+LINK_WEIGHT = 0.20             # share of link evidence in the final ordering
+LINK_POOL = 20                 # candidates re-ranked before cutting to top_k
+
+# Related topics under an answer (topic-sensitive PageRank, see LinkGraph.related for the full method).
+# These values were chosen by inspecting about 20 real questions, not by a benchmark:
+#  - raising the similarity bars gives fewer but tighter suggestions (some answers then show none);
+#  - lowering them fills more answers but lets in loose links (asthma -> preeclampsia at 0.29).
+RELATED_COUNT = 3              # topics shown under an answer
+RELATED_MIN_INDEGREE = 3       # mentioned by at least this many other topics (skips obscure rare diseases)
+RELATED_MAX_INDEGREE_PCTL = 99 # drop the most-linked 1% (generic: blood, surgery, pain, medicines...)
+RELATED_ONE_WAY_POOL = 12      # best candidates of each kind (by lift) checked for meaning similarity
+RELATED_MIN_SIMILARITY = 0.35  # dense cosine between the answer's topic and a one-way candidate
+RELATED_MIN_SIMILARITY_MUTUAL = 0.30  # ... and a mutual candidate (lower: mutual links are stronger evidence)
+
+# Rocchio relevance feedback (backend/ir/rocchio.py). alpha/beta/gamma: textbook values (IIR ch. 9).
+ROCCHIO_ALPHA = 1.0
+ROCCHIO_BETA = 0.75
+ROCCHIO_GAMMA = 0.15
+ROCCHIO_MAX_NEW_TERMS = 10      # new words added to the sparse query
+ROCCHIO_MIN_NEW_TERM_DF = 5     # a new word must occur in at least this many passages (drops "rith" from "ah-RITH-me-ahs")
+ROCCHIO_MAX_MARKS = 10          # explicit feedback: passages a user can mark per search
+# Pseudo-relevance feedback (no clicks): assume the top ROCCHIO_PRF_DOCS results are relevant, but only
+# when the first search was confident (best dense cosine >= ROCCHIO_PRF_MIN_DENSE), to avoid query drift.
+# Off: on held-out questions nDCG@10 moved 0.330 -> 0.337 (p = 0.51, not significant), English got slightly
+# worse and 2 more English questions got "I don't know" (eval/model_comparison/rocchio_results.json).
+PRF_DEFAULT = False
+ROCCHIO_PRF_DOCS = 3
+ROCCHIO_PRF_MIN_DENSE = 0.45      # best value on the dev half (0.45 / 0.55 / 0.65 tried)
+
+# Query spelling correction (backend/ir/spelling.py): k-gram candidates + edit distance
+SPELL_CORRECT_DEFAULT = True
+SPELL_MIN_WORD_LEN = 5          # shorter words are too ambiguous to correct
+SPELL_MIN_WORD_FREQ = 3         # a word is "known" / can be suggested if the corpus has it this often
+SPELL_MIN_JACCARD = 0.3         # bigram overlap needed before computing edit distance
+
+# Health-scope check (backend/rag/scope.py): non-health questions get "out of scope", no Wikipedia offer.
+# Tuned on eval/scope/dev_questions.json; see eval/scope/results.json for the held-out test.
+SCOPE_DENSE_SURE = 0.50         # this close to a medical passage = health, whatever else it resembles
+SCOPE_DENSE_MIN = 0.25          # below this nothing counts as health (unless it has a medical term)
+SCOPE_MARGIN = 0.10             # health similarity must beat the closest non-health subject by this much
+
 # RAG & LLM Configuration
 # Provider order: Groq (if GROQ_API_KEY set) -> local Ollama -> offline extractive mock.
 # Ollama model tags contain ':' (e.g. llama3.2:1b); Groq model ids do not.
@@ -100,6 +146,9 @@ LLM_TIMEOUT_SECONDS = 20
 # Abstention Thresholds (Tuned on dev set)
 ABSTAIN_SCORE_THRESHOLD = 0.12
 ABSTAIN_QUERY_COVERAGE_THRESHOLD = 0.40
+# Best dense cosine among the results must reach this (hybrid/dense retrievers only).
+# Chosen on eval/model_comparison/queries.json: off-topic max 0.43, English answerable min 0.46.
+ABSTAIN_DENSE_THRESHOLD = 0.45
 
 # Answer Verification Checker Thresholds
 CHECKER_SPARSE_COSINE_MIN = 0.20
@@ -122,3 +171,19 @@ SELF_HARM_KEYWORDS = [
     "cutting myself", "overdose"
 ]
 SELF_HARM_SAFETY_MESSAGE = "💙 Help is available. You are not alone. Please reach out to emergency services (112 in India), a trusted person, or a crisis helpline immediately."
+
+# Private patient memory (prescription PDFs + search history). Local SQLite, git-ignored.
+PRIVATE_DIR = DATA_DIR / "private"
+PRIVATE_DB_PATH = PRIVATE_DIR / "healthnest.db"
+PATIENT_COOKIE = "hn_patient"
+PATIENT_COOKIE_DAYS = 365
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_PDF_PAGES = 30
+MAX_DOC_CHARS = 100_000
+MAX_DOCS_PER_PATIENT = 10
+HISTORY_LIMIT = 100            # searches kept per patient
+
+# Wikipedia fallback: only contacted after the user approves the exact search term.
+WIKIPEDIA_MAX_PAGES = 4
+WIKIPEDIA_TIMEOUT_SECONDS = 10
+WIKIPEDIA_USER_AGENT = "HealthNest/1.0 (educational information-retrieval project)"
