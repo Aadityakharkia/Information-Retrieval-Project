@@ -60,6 +60,7 @@ def net(monkeypatch):
     monkeypatch.setattr(requests, "post", post)
     monkeypatch.setattr(requests, "get", get)
     monkeypatch.setattr(config, "GROQ_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "test-key-not-real")
     return calls
 
 
@@ -132,15 +133,15 @@ def test_delete_everything(client, private_store):
 
 @pytest.mark.parametrize("q", ["what medicines did my doctor prescribe", "side effects of my medicines", "can I take metformin with alcohol",
                                "meri dawai ke nuksan kya hain"])
-@pytest.mark.parametrize("model", ["openai/gpt-oss-120b", "llama3.2:1b"])
-def test_prescription_never_leaves_this_computer(client, net, q, model):
+@pytest.mark.parametrize("model", ["gpt-4o-mini", "openai/gpt-oss-120b", "llama3.2:1b"])
+def test_prescription_never_leaves_this_computer(client, net, q, model, local_documents):
     upload(client)
     body = ask(client, q, model=model)
     assert body["memory_used"] and body["local_only"]
     assert net["get"] == [] and all(url.startswith("http://localhost") for url, _ in net["post"])
 
 
-def test_remote_ollama_is_not_used_for_prescriptions(client, net, monkeypatch):
+def test_remote_ollama_is_not_used_for_prescriptions(client, net, monkeypatch, local_documents):
     monkeypatch.setattr(config, "OLLAMA_BASE_URL", "https://ollama.example.com")
     upload(client)
     ask(client, "side effects of my medicines", model="llama3.2:1b")
@@ -158,7 +159,7 @@ def test_prescription_lines_are_verbatim(client, net):
     assert body["wikipedia_offer"] is None
 
 
-def test_knowledge_question_combines_prescription_and_database(client, net):
+def test_knowledge_question_combines_prescription_and_database(client, net, local_documents):
     upload(client)
     body = ask(client, "what are the side effects of my Amoxicillin")
     origins = {s["origin"] for s in body["sentences"]}
@@ -230,12 +231,12 @@ def test_wikipedia_answer_after_permission(client, net):
     assert next(p for p in body["wikipedia_pages"] if p["title"] == "Zorblatt")["authority"] == 1.0
 
 
-def test_wikipedia_with_prescription_sends_only_the_approved_term(client, net):
+def test_wikipedia_with_prescription_sends_only_the_approved_term(client, net, local_documents):
     upload(client)
     body = ask(client, "is zorblatt fever why my doctor prescribed this", model="openai/gpt-oss-120b", allow_wikipedia=True, wikipedia_query="zorblatt fever")
     assert body["memory_used"]
     assert "Metformin" not in str(net["get"]) and "doctor" not in str(net["get"])
-    assert not any("groq" in url for url, _ in net["post"])
+    assert not any("groq" in url or "openai.com" in url for url, _ in net["post"])
 
 
 def test_wikipedia_answers_when_every_page_contains_the_term(client, net):
@@ -409,3 +410,53 @@ def test_spelling_still_works_for_people_with_documents(client):
     upload(client, make_pdf(["City Clinic", "TAB MONTRAL LC 1 Twice A Day 2 Days 2"]))
     body = ask(client, "what is heomoglobin")
     assert body["spelling"]["corrected"] == "what is hemoglobin" and body["memory_used"] is False
+
+
+# --- SEND_DOCUMENTS_TO_LLM=true (default): the selected model reads the PDF lines + database pages ---------------
+@pytest.fixture
+def openai_stub(monkeypatch):
+    """OpenAI answers with one sentence quoting the first PDF line [1] and one citing the first database page [2]."""
+    sent = []
+
+    class Res:
+        status_code, text = 200, ""
+        def __init__(self, content): self.content = content
+        def raise_for_status(self): pass
+        def json(self): return {"choices": [{"message": {"content": self.content}}]}
+
+    def post(url, json=None, **kw):
+        assert "api.openai.com" in url, url
+        sent.append(json)
+        ctx = json["messages"][1]["content"]
+        page1 = ctx.split("[1] Reference Page", 1)[1].split("Content: ", 1)[1].split("\n", 1)[0]
+        page2 = ctx.split("[2] Reference Page", 1)[1].split("Content: ", 1)[1].split("\n", 1)[0]
+        return Res(f"{page1.rstrip('.')} [1]. {page2.split('. ')[0].rstrip('.')} [2].")
+
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "sk-test-not-real")
+    monkeypatch.setattr(config, "OPENAI_API_URL", "https://api.openai.com/v1/chat/completions")
+    monkeypatch.setattr(config, "OPENAI_MODELS", ["gpt-4o-mini", "gpt-4o"])
+    monkeypatch.setattr(config, "SEND_DOCUMENTS_TO_LLM", True)
+    return sent
+
+
+def test_document_question_is_answered_by_openai_from_pdf_and_database(client, openai_stub):
+    upload(client)
+    body = ask(client, "what are the side effects of my Amoxicillin", model="gpt-4o-mini")
+    assert body["memory_used"] and body["local_only"] is False and body["generator"] == "openai"
+    assert len(openai_stub) == 2  # the cited answer, then the overview of the same pages
+    assert "short overview" in openai_stub[1]["messages"][0]["content"] and body["summary"]
+    prompt = openai_stub[0]["messages"][1]["content"]
+    assert "Amoxicillin" in prompt and "Your prescription" in prompt  # the PDF lines are page [1]
+    assert prompt.count("Reference Page") >= 2                        # plus database pages
+    # Word-for-word lines still come first, then the model's cited answer.
+    assert body["sentences"][0]["origin"] == "prescription"
+    combined = [s for s in body["sentences"] if s["origin"] == "combined"]
+    assert combined and {body["sources"][c - 1]["origin"] for s in combined for c in s["citations"]} == {"prescription", "database"}
+    assert all(s["support"]["supported"] for s in combined)
+
+
+def test_listing_medicines_needs_no_model(client, openai_stub):
+    upload(client)
+    body = ask(client, "what medicines did my doctor prescribe", model="gpt-4o-mini")
+    assert body["memory_used"] and openai_stub == [] and body["generator"] == "verbatim"

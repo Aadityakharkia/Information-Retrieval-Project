@@ -130,17 +130,35 @@ SCOPE_DENSE_MIN = 0.25          # below this nothing counts as health (unless it
 SCOPE_MARGIN = 0.10             # health similarity must beat the closest non-health subject by this much
 
 # RAG & LLM Configuration
-# Provider order: Groq (if GROQ_API_KEY set) -> local Ollama -> offline extractive mock.
-# Ollama model tags contain ':' (e.g. llama3.2:1b); Groq model ids do not.
+# Retrieval always runs first; the model only writes the answer from the retrieved pages.
+# Default provider: OpenAI (if OPENAI_API_KEY set) -> Groq (if GROQ_API_KEY set) -> local Ollama -> offline extractive mock.
+# The provider follows the model id: OpenAI ids are listed in OPENAI_MODELS, Groq ids contain '/'
+# (e.g. openai/gpt-oss-120b), Ollama tags contain ':' (e.g. llama3.2:1b).
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+OPENAI_API_URL = f"{OPENAI_BASE_URL}/chat/completions"
+# Comma-separated in .env; the first one is the default. Any chat-completions model your key can use works.
+OPENAI_MODELS = [m.strip() for m in os.getenv("OPENAI_MODELS", "gpt-4o-mini,gpt-4o").split(",") if m.strip()]
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]  # verify via GET /openai/v1/models
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODELS = ["llama3.2:1b", "llama3.2:3b", "llama3.1:8b"]
 MOCK_MODEL = "mock-demo"
-AVAILABLE_MODELS = (GROQ_MODELS if GROQ_API_KEY else []) + OLLAMA_MODELS + [MOCK_MODEL]
-DEFAULT_MODEL = GROQ_MODELS[0] if GROQ_API_KEY else OLLAMA_MODELS[0]
+AVAILABLE_MODELS = ((OPENAI_MODELS if OPENAI_API_KEY else []) + (GROQ_MODELS if GROQ_API_KEY else [])
+                    + OLLAMA_MODELS + [MOCK_MODEL])
+DEFAULT_MODEL = (OPENAI_MODELS[0] if OPENAI_API_KEY and OPENAI_MODELS
+                 else GROQ_MODELS[0] if GROQ_API_KEY else OLLAMA_MODELS[0])
 LLM_TEMPERATURE = 0.0
+# Questions about the patient's uploaded prescriptions / reports: when true, the selected model (OpenAI by default)
+# gets the patient's matching PDF lines plus the database pages and writes one cited answer. When false, those
+# questions are answered on this computer only (local Ollama or the offline generator), as before.
+# Overview paragraph(s) written by the model from ALL retrieved pages, shown above the verified answer
+# (backend/rag/summary.py). One extra model call per search; skipped when no model is reachable.
+SUMMARY_DEFAULT = os.getenv("SUMMARY", "true").strip().lower() in ("1", "true", "yes", "on")
+SUMMARY_PARAGRAPHS_MAX = 2
+SUMMARY_WORDS = "90-180"
+SEND_DOCUMENTS_TO_LLM = os.getenv("SEND_DOCUMENTS_TO_LLM", "true").strip().lower() in ("1", "true", "yes", "on")
 LLM_TIMEOUT_SECONDS = 20
 
 # Abstention Thresholds (Tuned on dev set)

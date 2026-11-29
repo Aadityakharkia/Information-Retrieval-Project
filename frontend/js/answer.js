@@ -7,8 +7,8 @@ import { askQuestion, fetchClusters, openAnswer, prettyQtype } from "./api.js";
 const escapeHtml = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 
-const GENERATOR_LABELS = { groq: "Groq", ollama: "Ollama", mock: "Offline extractive", verbatim: "Word for word" };
-const ORIGIN_LABELS = { prescription: "From your prescription", report: "From your report", database: "From the HealthNest database", wikipedia: "From Wikipedia" };
+const GENERATOR_LABELS = { openai: "OpenAI", groq: "Groq", ollama: "Ollama", mock: "Offline extractive", verbatim: "Word for word" };
+const ORIGIN_LABELS = { prescription: "From your prescription", report: "From your report", database: "From the HealthNest database", combined: "Answer from your documents and the HealthNest database", wikipedia: "From Wikipedia" };
 const SUPPORT_LABELS = { verbatim: "Word for word", supported: "Supported" };
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -130,11 +130,51 @@ document.addEventListener("DOMContentLoaded", async () => {
     }, 400);
   }
 
+  function renderSummary(data) {
+    const card = document.getElementById("summaryCard");
+    const body = document.getElementById("summaryBody");
+    const s = data.summary;
+    card.hidden = !(s && s.paragraphs && s.paragraphs.length);
+    body.innerHTML = "";
+    if (card.hidden) return;
+    const translated = s.paragraphs.some((p) => p.some((x) => x.translation));
+    const lang = data.translation && data.translation.language === "hindi" ? "hi" : "hi-Latn";
+    const cites = (x) => (x.citations || []).map((c) => `<a href="#source_${c}" class="citation-tag" data-source="${c}">[${c}]</a>`).join("");
+    const sentence = (x, text) => `<span class="${x.supported ? "" : "summary-unsupported"}"${x.supported ? "" : ' title="Not found in the cited page"'}>${escapeHtml(text)}</span>${cites(x)}`;
+    s.paragraphs.forEach((para) => {
+      const p = document.createElement("p");
+      if (translated) p.lang = lang;
+      p.innerHTML = para.map((x) => sentence(x, x.translation || x.text)).join(" ");
+      body.appendChild(p);
+      if (translated) {
+        const en = document.createElement("p");
+        en.className = "summary-english";
+        en.lang = "en";
+        en.innerHTML = "English: " + para.map((x) => sentence(x, x.text)).join(" ");
+        body.appendChild(en);
+      }
+    });
+    const badge = document.getElementById("summaryBadge");
+    const all = s.supported === s.total;
+    badge.className = `answer-badge summary-badge ${all ? "badge-supported" : "badge-partial"}`;
+    badge.textContent = `${s.supported} of ${s.total} sentences supported`;
+    document.getElementById("summaryMeta").textContent =
+      `Written by ${s.model_used || data.model} (${GENERATOR_LABELS[s.provider] || s.provider}) from all ${s.pages} retrieved pages below. ` +
+      "Every sentence cites its page and is checked against it; underlined sentences were not found there. The verified answer follows.";
+  }
+
   function renderAnswerData(data) {
+    renderSummary(data);
     tagStatus.textContent = `Status: ${data.status.toUpperCase()}`;
     const engine = GENERATOR_LABELS[data.generator];
-    tagModel.textContent = data.local_only ? `Model: ${engine || "local"} (this computer)` : engine ? `Model: ${data.model} (${engine})` : `Model: ${data.model}`;
+    const used = data.model_used || data.model;
+    tagModel.textContent = data.generator === "mock" ? "Model: Offline extractive (no AI service reachable)"
+      : data.local_only ? `Model: ${engine || "local"} (this computer)` : engine ? `Model: ${used} (${engine})` : `Model: ${used}`;
+    tagModel.title = data.model_used && data.model_used !== data.model && data.generator !== "verbatim"
+      ? `${data.model} was unavailable, so ${data.model_used} answered instead.` : "";
     tagMemory.hidden = !data.memory_used;
+    tagMemory.textContent = data.local_only ? "Used your documents · stayed on this computer"
+      : `Used your documents · sent to ${GENERATOR_LABELS[data.generator] || "the AI model"} to write the answer`;
     renderSpelling(data);
     const fb = (data.inspector && data.inspector.feedback) || {};
     document.getElementById("tagFeedback").hidden = !(fb.applied && fb.mode === "explicit");

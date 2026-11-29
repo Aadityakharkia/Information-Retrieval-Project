@@ -165,6 +165,7 @@ def api_ask():
             spell_correct=bool(data.get("spell_correct", config.SPELL_CORRECT_DEFAULT)),
             profile=profile,
             translate=bool(data.get("translate", True)),
+            summary=bool(data.get("summary", config.SUMMARY_DEFAULT)),
         )
         # Crisis searches are never kept in the history.
         if result["status"] != "self_harm" and data.get("save_history", True):
@@ -404,6 +405,7 @@ def api_health():
         "index_loaded": pipeline.index is not None,
         "dense_loaded": pipeline.dense_retriever is not None and pipeline.dense_retriever.embeddings is not None,
         "default_model": config.DEFAULT_MODEL,
+        "openai_configured": bool(config.OPENAI_API_KEY),
         "groq_configured": bool(config.GROQ_API_KEY),
         "classifiers_ready": pipeline.classifiers_ready,
     })

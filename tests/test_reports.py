@@ -92,7 +92,7 @@ def test_prescription_question_ignores_reports():
     assert lines("what medicines did my doctor prescribe", LAB, rx)[0] == [rx[1]]
 
 
-def test_end_to_end_report_stays_local(client, net):  # noqa: F811
+def test_end_to_end_report_stays_local(client, net, local_documents):  # noqa: F811
     r = client.post("/api/documents", data={"file": (io.BytesIO(make_pdf(LAB)), "lab.pdf")}).get_json()
     assert r["kind"] == "report" and "Hemoglobin" in r["tests"]
     body = ask(client, "why is my cholesterol high", model="openai/gpt-oss-120b")
