@@ -81,6 +81,7 @@ DENSE_BATCH_SIZE = 32
 
 # Hybrid Fusion Parameters
 RRF_K = 60
+RRF_CANDIDATE_K = 20          # top candidates from EACH lexical retriever before RRF
 HYBRID_ALPHA = 0.5  # Weight for sparse in weighted sum fusion (1-alpha for dense)
 
 # Link Analysis (PageRank / HITS over the topic-mention graph, see backend/ir/linkgraph.py)
@@ -219,3 +220,29 @@ CLUSTER_POOL = 10               # retrieved passages that are clustered
 # Health profile personalisation (backend/memory/profile.py). Retrieval-side only: the profile is never
 # put in an LLM prompt, so it never leaves this computer.
 PROFILE_BOOST_POSITIONS = 2.0   # a passage that matches the profile moves up by at most this many places
+
+# Claim verification: a separately running SearXNG instance with JSON enabled.
+SEARXNG_URL = os.getenv("SEARXNG_URL", "http://127.0.0.1:8080").strip().rstrip("/")
+# Several engines so one engine blocking automated queries (Google often does) is not fatal.
+SEARCH_ENGINES = [e.strip() for e in os.getenv("SEARCH_ENGINES", "google,yahoo,mojeek,brave,duckduckgo").split(",") if e.strip()]
+VERIFICATION_HISTORY_LIMIT = 50
+# Total page-excerpt characters sent to the model in one request (~4 chars/token).
+# Keeps requests under small limits such as Groq's free tier (8k tokens/min incl. the reply).
+EVIDENCE_CHAR_BUDGET = int(os.getenv("EVIDENCE_CHAR_BUDGET", "12000"))
+# Web reading (backend/web/verify.py). One slow site must not hold up the whole report.
+WEB_MAX_RESULTS = 10            # search results read per claim / search
+WEB_READ_WORKERS = 10           # pages fetched in parallel (one per result)
+WEB_PAGE_TIMEOUT_SECONDS = 5    # connect / per-read socket timeout
+WEB_PAGE_DEADLINE_SECONDS = 10  # total time allowed for one page, redirects included
+WEB_SEARCH_TIMEOUT_SECONDS = 12 # one SearXNG request
+# Main-search companion (backend/web/search_evidence.py): ONE model call writes the statements and picks
+# supporting / contradicting passage IDs; the server checks IDs and needs >= 2 website domains for a verdict.
+SEARCH_EVIDENCE_CHAR_BUDGET = min(EVIDENCE_CHAR_BUDGET, int(os.getenv("SEARCH_EVIDENCE_CHAR_BUDGET", "6000")))  # ~2.5k tokens with the prompt
+SEARCH_EVIDENCE_MAX_STATEMENTS = 3
+SEARCH_EVIDENCE_MIN_DOMAINS = 2
+# Video / social pages have no readable article text: skipped so they do not take result slots or evidence budget.
+WEB_SKIP_DOMAINS = {"youtube.com", "youtu.be", "facebook.com", "instagram.com", "tiktok.com", "x.com",
+                    "twitter.com", "pinterest.com", "linkedin.com", "vimeo.com", "threads.net"}
+# Web evidence runs in the background after the answer is shown, so on a per-minute provider limit it waits
+# (up to this long) instead of failing. Per-day limits ask for longer waits and still fall through at once.
+WEB_RATE_LIMIT_WAIT_SECONDS = 45

@@ -18,6 +18,7 @@ from backend.pipeline import HealthNestPipeline
 from backend.ir.tfidf import TfIdfRetriever
 from backend.ir.bm25 import BM25Retriever
 from backend.ir.hybrid import HybridRetriever
+from backend.ir.rrf import LexicalRRF
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ def evaluate_retrieval():
     pipeline = HealthNestPipeline()
     pipeline.initialize()
 
-    retrievers = ["sparse", "bm25", "dense", "hybrid"]
+    retrievers = ["sparse", "bm25", "dense", "hybrid", "rrf"]
     metrics_summary = {}
 
     for r_type in retrievers:
@@ -59,6 +60,10 @@ def evaluate_retrieval():
                 sp = TfIdfRetriever(pipeline.index).search(q, top_k=10)
                 de = pipeline.dense_retriever.search(q, top_k=10)
                 res = HybridRetriever().fuse(sp, de, top_k=5)
+            elif r_type == "rrf":
+                sp = TfIdfRetriever(pipeline.index).search(q, top_k=config.RRF_CANDIDATE_K)
+                bm = BM25Retriever(pipeline.index).search(q, top_k=config.RRF_CANDIDATE_K)
+                res = LexicalRRF().fuse(sp, bm, top_k=5)
 
             retrieved_qa_ids = [r.get("chunk", {}).get("qa_id") for r in res]
 

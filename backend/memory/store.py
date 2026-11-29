@@ -8,6 +8,7 @@ The uploaded PDF itself is never written to disk - only its extracted text.
 """
 
 import hashlib
+import json
 import os
 import sqlite3
 import time
@@ -30,6 +31,14 @@ CREATE TABLE IF NOT EXISTS profiles (
   name TEXT, gender TEXT, age INTEGER, height_cm REAL, weight_kg REAL, updated REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_doc_patient ON documents(patient);
 CREATE INDEX IF NOT EXISTS idx_hist_patient ON history(patient, created);
+CREATE TABLE IF NOT EXISTS verifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, patient TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  report TEXT NOT NULL, created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_verify_patient ON verifications(patient, created);
+CREATE TABLE IF NOT EXISTS verification_totals (
+  patient TEXT PRIMARY KEY REFERENCES patients(id) ON DELETE CASCADE,
+  supported INTEGER NOT NULL DEFAULT 0, contradicted INTEGER NOT NULL DEFAULT 0,
+  mixed INTEGER NOT NULL DEFAULT 0, inconclusive INTEGER NOT NULL DEFAULT 0);
 """
 
 
@@ -130,3 +139,61 @@ class PatientStore:
     def delete_patient(self, pid: str) -> None:
         with self._db() as con:
             con.execute("DELETE FROM patients WHERE id=?", (pid,))
+
+    def add_verification(self, pid: str, report: Dict[str, Any]) -> Dict[str, Any]:
+        created = time.time()
+        with self._db() as con:
+            self._ensure(con, pid)
+            self._verification_totals(con, pid)
+            counts = {k: 0 for k in ("supported", "contradicted", "mixed", "inconclusive")}
+            for check in report.get("checks", []):
+                verdict = check.get("verdict", "inconclusive")
+                counts[verdict if verdict in counts else "inconclusive"] += 1
+            con.execute("UPDATE verification_totals SET supported=supported+?, contradicted=contradicted+?, "
+                        "mixed=mixed+?, inconclusive=inconclusive+? WHERE patient=?",
+                        (*counts.values(), pid))
+            item_id = con.execute("INSERT INTO verifications(patient, report, created) VALUES (?,?,?)",
+                                  (pid, json.dumps(report, ensure_ascii=False), created)).lastrowid
+            con.execute("DELETE FROM verifications WHERE patient=? AND id NOT IN "
+                        "(SELECT id FROM verifications WHERE patient=? ORDER BY created DESC, id DESC LIMIT ?)",
+                        (pid, pid, config.VERIFICATION_HISTORY_LIMIT))
+        return {**report, "id": item_id, "created": created}
+
+    @staticmethod
+    def _verification_totals(con, pid):
+        row = con.execute("SELECT supported, contradicted, mixed, inconclusive FROM verification_totals WHERE patient=?", (pid,)).fetchone()
+        if row:
+            return dict(row)
+        counts = {k: 0 for k in ("supported", "contradicted", "mixed", "inconclusive")}
+        for old in con.execute("SELECT report FROM verifications WHERE patient=?", (pid,)):
+            for check in json.loads(old["report"]).get("checks", []):
+                verdict = check.get("verdict", "inconclusive")
+                counts[verdict if verdict in counts else "inconclusive"] += 1
+        con.execute("INSERT INTO verification_totals(patient, supported, contradicted, mixed, inconclusive) VALUES (?,?,?,?,?)", (pid, *counts.values()))
+        return counts
+
+    def verification_stats(self, pid=None, *, sitewide=False):
+        counts = {k: 0 for k in ("supported", "contradicted", "mixed", "inconclusive")}
+        if sitewide:
+            with self._db() as con:
+                # Backfill databases created before aggregate counters were introduced.
+                for row in con.execute("SELECT DISTINCT patient FROM verifications WHERE patient NOT IN (SELECT patient FROM verification_totals)").fetchall():
+                    self._verification_totals(con, row["patient"])
+                row = con.execute("SELECT COALESCE(SUM(supported),0) AS supported, COALESCE(SUM(contradicted),0) AS contradicted, "
+                                  "COALESCE(SUM(mixed),0) AS mixed, COALESCE(SUM(inconclusive),0) AS inconclusive FROM verification_totals").fetchone()
+                counts = dict(row)
+        elif pid:
+            with self._db() as con:
+                if con.execute("SELECT 1 FROM patients WHERE id=?", (pid,)).fetchone():
+                    counts = self._verification_totals(con, pid)
+        return {**counts, "total": sum(counts.values())}
+
+    def verifications(self, pid: str) -> List[Dict[str, Any]]:
+        with self._db() as con:
+            return [{**json.loads(r["report"]), "id": r["id"], "created": r["created"]} for r in con.execute(
+                "SELECT id, report, created FROM verifications WHERE patient=? ORDER BY created DESC, id DESC LIMIT ?",
+                (pid, config.VERIFICATION_HISTORY_LIMIT))]
+
+    def delete_verification(self, pid: str, item_id: int) -> bool:
+        with self._db() as con:
+            return con.execute("DELETE FROM verifications WHERE patient=? AND id=?", (pid, item_id)).rowcount > 0

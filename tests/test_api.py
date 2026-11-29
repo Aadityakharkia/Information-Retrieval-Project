@@ -27,8 +27,10 @@ def test_health(client):
 
 
 def test_pages_are_served(client):
-    for path in ("/", "/answer", "/library", "/about", "/js/api.js", "/css/styles.css"):
+    for path in ("/", "/answer", "/library", "/my", "/js/api.js", "/css/styles.css"):
         assert client.get(path).status_code == 200, path
+    for path in ("/about", "/about.html"):
+        assert client.get(path).status_code == 404, path
 
 
 def test_ask_contract(client):
@@ -43,7 +45,7 @@ def test_ask_contract(client):
     assert {"sparse_top5", "dense_top5", "fused_top5"} <= set(body["inspector"])
 
 
-@pytest.mark.parametrize("retriever", ["sparse", "bm25", "dense", "hybrid"])
+@pytest.mark.parametrize("retriever", ["sparse", "bm25", "dense", "hybrid", "rrf"])
 def test_every_retriever_answers(client, retriever):
     r = ask(client, "what are the symptoms of diabetes", retriever=retriever)
     assert r.status_code == 200

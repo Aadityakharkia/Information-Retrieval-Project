@@ -19,6 +19,7 @@ from backend.ir.tfidf import TfIdfRetriever
 from backend.ir.bm25 import BM25Retriever
 from backend.ir.dense import DenseRetriever
 from backend.ir.hybrid import HybridRetriever
+from backend.ir.rrf import LexicalRRF
 from backend.ir.linkgraph import LinkGraph, topic_of
 from backend.ir import rocchio
 from backend.ir.spelling import SpellingCorrector
@@ -39,7 +40,7 @@ from backend.web import wikipedia
 
 logger = logging.getLogger(__name__)
 
-RETRIEVER_TYPES = ("sparse", "bm25", "dense", "hybrid")
+RETRIEVER_TYPES = ("sparse", "bm25", "dense", "hybrid", "rrf")
 MAX_TOP_K = 10
 
 
@@ -218,7 +219,7 @@ class HealthNestPipeline:
     # Retrieval helpers
     # ------------------------------------------------------------------
     def _search(self, expanded_q: str, retriever_type: str, depth: int, fuse_depth: int, use_champion_lists: bool,
-                q_weights: Optional[Dict[str, float]] = None, q_vec=None, dense_q: Optional[str] = None) -> Tuple[list, list, list]:
+                q_weights: Optional[Dict[str, float]] = None, q_vec=None, dense_q: Optional[str] = None) -> Tuple[list, list, list, list]:
         """One retrieval pass. q_weights / q_vec, when given, replace the query string (Rocchio feedback)."""
         tfidf = TfIdfRetriever(self.index)
 
@@ -230,15 +231,20 @@ class HealthNestPipeline:
 
         if retriever_type == "sparse":
             res = sparse(depth)
-            return res, [], res
+            return res, [], res, []
         if retriever_type == "bm25":
             res = BM25Retriever(self.index).search(expanded_q, top_k=depth)
-            return res, [], res
+            return res, [], res, res
         if retriever_type == "dense":
             res = dense(depth)
-            return [], res, res
+            return [], res, res, []
+        if retriever_type == "rrf":
+            candidates = max(fuse_depth, config.RRF_CANDIDATE_K)
+            tfidf_res = sparse(candidates)
+            bm25_res = BM25Retriever(self.index).search(expanded_q, top_k=candidates)
+            return tfidf_res, [], LexicalRRF().fuse(tfidf_res, bm25_res, top_k=depth), bm25_res
         sparse_res, dense_res = sparse(fuse_depth), dense(fuse_depth)
-        return sparse_res, dense_res, HybridRetriever().fuse(sparse_res, dense_res, top_k=depth, fusion_method="rrf")
+        return sparse_res, dense_res, HybridRetriever().fuse(sparse_res, dense_res, top_k=depth, fusion_method="rrf"), []
 
     def _retrieve(self, expanded_q: str, retriever_type: str, top_k: int, link_mode: str,
                   use_champion_lists: bool = False, feedback: Optional[Dict[str, Any]] = None,
@@ -254,7 +260,7 @@ class HealthNestPipeline:
         """
         depth = top_k if link_mode == "off" else max(config.LINK_POOL, top_k)
         fuse_depth = max(top_k * 2, depth)
-        sparse_res, dense_res, results = self._search(expanded_q, retriever_type, depth, fuse_depth, use_champion_lists, dense_q=dense_q)
+        sparse_res, dense_res, results, bm25_res = self._search(expanded_q, retriever_type, depth, fuse_depth, use_champion_lists, dense_q=dense_q)
         info: Dict[str, Any] = {"applied": False, "first_dense_top": dense_res[0]["score"] if dense_res else None}
         if feedback:
             relevant, non_relevant = list(feedback.get("relevant", [])), list(feedback.get("non_relevant", []))
@@ -273,13 +279,18 @@ class HealthNestPipeline:
                 text = lambda cid: f"{self.index.chunks_map[cid]['question']} {self.index.chunks_map[cid]['text']}"
                 q_weights, added = rocchio.sparse_query(expanded_q, [text(c) for c in relevant], [text(c) for c in non_relevant], self.index)
                 vec = lambda ids: [v for v in (self.dense_retriever.vector_of(c) for c in ids) if v is not None]
-                q_vec = rocchio.dense_query(self.dense_retriever.encode_query(dense_q or expanded_q), vec(relevant), vec(non_relevant))
-                sparse_res, dense_res, results = self._search(expanded_q, retriever_type, depth + len(non_relevant),
+                q_vec = None if retriever_type == "rrf" else rocchio.dense_query(self.dense_retriever.encode_query(dense_q or expanded_q), vec(relevant), vec(non_relevant))
+                sparse_res, dense_res, results, bm25_res = self._search(expanded_q, retriever_type, depth + len(non_relevant),
                                                               fuse_depth + len(non_relevant), use_champion_lists, q_weights, q_vec)
                 # Passages the user called "Not relevant" are not shown again for this search.
                 drop = set(non_relevant)
                 results = [r for r in results if r["chunk_id"] not in drop][:depth]
                 info.update(applied=True, relevant=relevant, non_relevant=non_relevant, added_terms=added)
+                if retriever_type == "rrf":
+                    info["scope"] = "Rocchio updates TF-IDF; BM25 keeps the original query. Non-relevant passages are removed after fusion."
+        info["bm25_top5"] = [r["chunk_id"] for r in bm25_res[:5]]
+        if retriever_type == "rrf":
+            info["fusion"] = {"method": "rrf", "rank_constant": config.RRF_K, "branches": ["tfidf", "bm25"], "candidate_k": max(fuse_depth, config.RRF_CANDIDATE_K)}
         results, link_info = self.link_graph.rerank(results, link_mode)
         if profile:
             results, moves = health_profile.rerank(results, profile, expanded_q)
@@ -329,6 +340,12 @@ class HealthNestPipeline:
             "matched_terms": item.get("matched_terms", []),
             "sparse_rank": item.get("sparse_rank"),
             "dense_rank": item.get("dense_rank"),
+            "tfidf_rank": item.get("tfidf_rank"),
+            "bm25_rank": item.get("bm25_rank"),
+            "tfidf_score": item.get("tfidf_score"),
+            "bm25_score": item.get("bm25_score"),
+            "rrf_score": item.get("rrf_score"),
+            "rrf_rank": item.get("rrf_rank"),
             "link": item.get("link"),
         }
 
@@ -537,6 +554,8 @@ class HealthNestPipeline:
             "inspector": {
                 "sparse_top5": [s["chunk"]["chunk_id"] for s in sparse_res[:5]],
                 "dense_top5": [d["chunk"]["chunk_id"] for d in dense_res[:5]],
+                "bm25_top5": fb_info.pop("bm25_top5", []),
+                "fusion": fb_info.pop("fusion", None),
                 "fused_top5": [s["chunk_id"] for s in sources[:5]],
                 "link_analysis": link_info,
                 "feedback": fb_info,
@@ -717,6 +736,11 @@ class HealthNestPipeline:
             return BM25Retriever(self.index).search(expanded_q, top_k=top_k)
         if retriever_type == "dense":
             return self.dense_retriever.search(dense_q, top_k=top_k)
+        if retriever_type == "rrf":
+            candidates = max(top_k * 2, config.RRF_CANDIDATE_K)
+            tfidf_res = TfIdfRetriever(self.index).search(expanded_q, top_k=candidates)
+            bm25_res = BM25Retriever(self.index).search(expanded_q, top_k=candidates)
+            return LexicalRRF().fuse(tfidf_res, bm25_res, top_k=top_k)
         sparse_res = TfIdfRetriever(self.index).search(expanded_q, top_k=top_k * 2)
         dense_res = self.dense_retriever.search(dense_q, top_k=top_k * 2)
         return HybridRetriever().fuse(sparse_res, dense_res, top_k=top_k, fusion_method="rrf")

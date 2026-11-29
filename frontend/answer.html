@@ -27,7 +27,6 @@
         <a href="/">Home</a>
         <a href="/library">Library</a>
         <a href="/my">My Health</a>
-        <a href="/about">About</a>
       </nav>
 
       <a href="/" class="btn-pill btn-outline">Ask New Question</a>
@@ -47,17 +46,8 @@
       <p id="spellingNote" class="spelling-note" hidden></p>
       <div class="query-meta-tags" id="queryTags">
         <span class="meta-pill" id="tagRetriever">Retriever: HYBRID RRF</span>
-        <span class="meta-pill" id="tagModel">Model: LLAMA 3.2</span>
-        <label class="meta-pill">Ranking:
-          <select id="linkMode" aria-label="Link analysis used for ranking">
-            <option value="both">PageRank + HITS</option>
-            <option value="pagerank">PageRank</option>
-            <option value="hits">HITS</option>
-            <option value="off">No link analysis</option>
-          </select>
-        </label>
         <span class="meta-pill meta-pill-dark" id="tagTopic" hidden></span>
-        <span class="meta-pill" id="tagIntent" hidden></span>
+        <span class="meta-pill" id="tagAgeGroup" hidden aria-live="polite"></span>
         <span class="meta-pill meta-pill-profile" id="tagProfile" hidden></span>
         <span class="meta-pill" id="tagFeedback" hidden>Refined with your feedback</span>
         <span class="meta-pill" id="tagMemory" hidden>Used your documents · stayed on this computer</span>
@@ -123,7 +113,6 @@
           <span class="answer-badge summary-badge" id="summaryBadge"></span>
         </div>
         <div id="summaryBody" class="summary-body"></div>
-        <p id="summaryMeta" class="summary-meta"></p>
       </section>
 
       <!-- Verified Answer Card -->
@@ -142,6 +131,14 @@
           ⚠️ Each statement is labelled with where it came from. Never change a dose because of this page. Always consult a licensed medical professional for personal clinical care.
         </div>
       </div>
+
+      <!-- Automatic companion response from independently retrieved web pages -->
+      <section id="webEvidenceCard" class="answer-hero-header web-evidence-card" aria-labelledby="webEvidenceHeading" aria-busy="false" hidden>
+        <div class="summary-head"><h2 id="webEvidenceHeading">Web evidence response</h2><button id="webEvidenceRetry" class="btn-pill btn-outline btn-small" type="button" hidden>Retry web check</button></div>
+        <p class="claim-hint">An independent answer from web sources with cited evidence. The bar applies to the web statements below.</p>
+        <p id="webEvidenceMessage" class="claim-message" role="status" aria-live="polite"></p>
+        <div id="webEvidenceContent"></div>
+      </section>
 
       <!-- Personalised for the patient's profile and reports -->
       <section id="personalCard" class="personal-card" aria-labelledby="personalTitle" hidden></section>
@@ -218,19 +215,19 @@
         <div class="explore-pane" role="tabpanel" id="xp-retrieval" aria-labelledby="xt-retrieval" hidden>
           <div class="inspector-grid">
             <div class="inspector-card">
-              <h4>Sparse Top-5 (TF-IDF lnc.ltc)</h4>
+              <h4 id="inspectorSparseHeading">Sparse Top-5 (TF-IDF lnc.ltc)</h4>
               <ul id="inspectorSparseList"></ul>
             </div>
             <div class="inspector-card">
-              <h4>Dense Top-5 (MiniLM Embeddings)</h4>
+              <h4 id="inspectorSecondHeading">Dense Top-5 (MiniLM Embeddings)</h4>
               <ul id="inspectorDenseList"></ul>
             </div>
             <div class="inspector-card">
-              <h4>Fused Top-5 (Hybrid RRF k=60)</h4>
+              <h4 id="inspectorFinalHeading">Final Top-5</h4>
               <ul id="inspectorFusedList"></ul>
             </div>
           </div>
-          <p class="explore-note">Side-by-side comparison of sparse keyword ranking (lnc.ltc), dense semantic embeddings (MiniLM) and Reciprocal Rank Fusion (RRF k=60). Change the model from the search bar on the home page.</p>
+          <p class="explore-note" id="inspectorFusionNote">Compare the retrieval rankings. Change the retriever from the home search bar.</p>
         </div>
 
         <!-- Link analysis -->
@@ -270,11 +267,6 @@
       </section>
     </section>
   </main>
-
-  <!-- Footer -->
-  <footer class="app-footer">
-    <p>HealthNest • Verifiable Medical RAG Engine • NIH MedQuAD Dataset • Built with Porter Stemmer, SMART lnc.ltc, BM25, Dense & RRF</p>
-  </footer>
 
   <script type="module" src="js/answer.js"></script>
 </body>

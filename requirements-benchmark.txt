@@ -1,0 +1,3 @@
+# Optional benchmarking dependencies, isolated from the Flask runtime install.
+# Official project: https://github.com/beir-cellar/beir
+beir==2.2.0

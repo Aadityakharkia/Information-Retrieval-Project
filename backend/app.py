@@ -28,6 +28,7 @@ import secrets
 from urllib.parse import urlparse
 
 from flask import Flask, g, jsonify, request, send_from_directory
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 import config
 from backend.memory import profile as health_profile
@@ -35,17 +36,21 @@ from backend.memory import report
 from backend.memory.prescription import PdfError, extract_pdf, medicines
 from backend.memory.store import PatientStore, patient_id
 from backend.pipeline import RETRIEVER_TYPES, get_pipeline
+from backend.web.verify import VerificationError, verify
+from backend.web.age_group import affected_age_group
+from backend.web.search_evidence import search_evidence
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 FRONTEND_DIR = config.BASE_DIR / "frontend"
-PAGES = {"": "index.html", "answer": "answer.html", "library": "library.html", "about": "about.html", "my": "my.html"}
+PAGES = {"": "index.html", "answer": "answer.html", "library": "library.html", "my": "my.html"}
 
 app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
 app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_BYTES + 64 * 1024  # PDF + multipart overhead
 pipeline = get_pipeline()
 store = PatientStore()
+_evidence_signer = URLSafeTimedSerializer(secrets.token_hex(32), salt="public-main-search-evidence")
 
 
 def _int_arg(value, default, lo, hi):
@@ -100,7 +105,7 @@ def _too_large(_):
 # Frontend pages (also reachable as /answer.html etc. through the static folder)
 # ----------------------------------------------------------------------------
 @app.route("/", defaults={"page": ""})
-@app.route("/<any(answer, library, about, my):page>")
+@app.route("/<any(answer, library, my):page>")
 def serve_page(page):
     return send_from_directory(FRONTEND_DIR, PAGES[page])
 
@@ -170,6 +175,10 @@ def api_ask():
         # Crisis searches are never kept in the history.
         if result["status"] != "self_harm" and data.get("save_history", True):
             store.add_search(pid, question, result["status"])
+        # The companion endpoint only accepts a signed, public search from this browser.
+        # No document lines or profile fields go in the token or out to web search.
+        if result["status"] in ("answered", "abstained") and not result.get("memory_used"):
+            result["web_evidence_token"] = _evidence_signer.dumps({"question": question, "patient": pid})
         return jsonify(result)
     except Exception:
         logger.exception("/api/ask failed")
@@ -179,6 +188,72 @@ def api_ask():
 # ----------------------------------------------------------------------------
 # Private patient memory
 # ----------------------------------------------------------------------------
+@app.post("/api/verify")
+def api_verify():
+    data = request.get_json(silent=True)
+    value = data.get("input") if isinstance(data, dict) else None
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 1000:
+        return _error("Enter a claim or website URL (up to 1,000 characters).")
+    try:
+        result = verify(value)
+        pid = _current_patient(create=True)
+        saved = store.add_verification(pid, result)
+        return jsonify({**saved, "stats": store.verification_stats(sitewide=True)}), 201
+    except VerificationError as exc:
+        return _error(str(exc), 422)
+    except Exception:
+        logger.exception("Claim verification failed")
+        return _error("Verification could not finish. Please try again.", 503)
+
+
+@app.get("/api/verifications")
+def api_verifications():
+    pid = _current_patient()
+    return jsonify({"reports": store.verifications(pid) if pid else [], "stats": store.verification_stats(sitewide=True)})
+
+
+@app.post("/api/search-evidence")
+def api_search_evidence():
+    data = request.get_json(silent=True)
+    token = data.get("token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token or len(token) > 4096:
+        return _error("A main-search evidence token is required.")
+    try:
+        search = _evidence_signer.loads(token, max_age=600)
+    except SignatureExpired:
+        return _error("This search has expired. Search again to request fresh evidence.", 410)
+    except BadSignature:
+        return _error("This evidence request is invalid. Search again.", 403)
+    pid = _current_patient()
+    if not pid or not isinstance(search, dict) or search.get("patient") != pid:
+        return _error("This evidence request belongs to another browser.", 403)
+    try:
+        report = search_evidence(search["question"])
+        saved = store.add_verification(pid, report)
+        return jsonify({**saved, "stats": store.verification_stats(sitewide=True)}), 201
+    except Exception:
+        logger.exception("Main-search web evidence failed")
+        return _error("Web evidence is unavailable. Your main search answer is unaffected.", 503)
+
+
+@app.get("/api/age-group")
+def api_age_group():
+    topic = request.args.get("topic", "").strip()
+    if not topic or len(topic) > 150:
+        return _error("Provide a medical topic (up to 150 characters).")
+    try:
+        return jsonify(affected_age_group(topic))
+    except Exception:
+        logger.exception("Age-group evidence lookup failed")
+        return jsonify({"status": "unavailable", "age_group": None, "reason": "Age-group evidence is currently unavailable."})
+
+
+@app.delete("/api/verifications/<int:item_id>")
+def api_delete_verification(item_id):
+    pid = _current_patient()
+    return jsonify({"deleted": bool(pid) and store.delete_verification(pid, item_id)})
+
+
 def _doc_json(d, gender=None):
     kind = "report" if report.is_report(d["text"]) else "prescription"
     return {"id": d["id"], "filename": d["filename"], "pages": d["pages"], "created": d["created"], "kind": kind,
@@ -409,6 +484,15 @@ def api_health():
         "groq_configured": bool(config.GROQ_API_KEY),
         "classifiers_ready": pipeline.classifiers_ready,
     })
+
+
+@app.get("/api/eval/beir")
+def api_beir_summary():
+    path = config.EVAL_RESULTS_DIR / "beir_summary.json"
+    if path.exists():
+        return jsonify(json.loads(path.read_text(encoding="utf-8")))
+    return jsonify({"status": "pending", "framework": "BEIR",
+                    "message": "Run make benchmark-install and make benchmark. Saved rankings can be scored with make benchmark-evaluate."})
 
 
 if __name__ == "__main__":

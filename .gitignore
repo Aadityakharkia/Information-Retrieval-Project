@@ -40,6 +40,7 @@ htmlcov/
 
 # Secrets
 .env
+.searxng/
 
 # Generated caches (rebuilt automatically on first run)
 data/processed/
@@ -48,6 +49,9 @@ data/train.csv
 
 # Private patient memory - never commit
 data/private/
+
+# Reproducible BEIR dataset exports and individual search runs
+eval/beir/
 
 # IDE / Tool configs
 .claude/

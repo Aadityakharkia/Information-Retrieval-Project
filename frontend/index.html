@@ -36,7 +36,6 @@
         <a href="/" class="active">Home</a>
         <a href="/library">Library</a>
         <a href="/my">My Health</a>
-        <a href="/about">About</a>
       </nav>
 
       <button id="openMenuBtn" class="btn-pill btn-outline">Menu</button>
@@ -53,9 +52,6 @@
           <!-- Top Left: Spacious Minimalist Headline & Integrated Search Bar -->
           <div class="bento-box hero-search-box" style="display: flex; flex-direction: column; justify-content: center; position: relative;">
             <h1 class="text-massive">Your Health Questions.<br>Real Answers.</h1>
-            <p class="text-subtitle" style="margin-top: 0.8rem; margin-bottom: 1.6rem;">
-              Find the right medical pages. Answer only from verified evidence.
-            </p>
             
             <!-- Minimalist Search Bar Container with Live Auto-Suggest -->
             <div class="bento-search-container">
@@ -72,6 +68,7 @@
                     <option value="bm25">BM25</option>
                     <option value="sparse">TF-IDF</option>
                     <option value="dense">Dense</option>
+                    <option value="rrf">RRF · TF-IDF + BM25</option>
                   </select>
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </label>
@@ -96,7 +93,6 @@
               <button class="chip-btn" data-question="What is the recommended dosage for Paracetamol in adults?">Paracetamol Dosage</button>
               <button class="chip-btn" data-question="What are the early symptoms of diabetes?">Diabetes Symptoms</button>
               <button class="chip-btn" data-question="Pet me dard aur bukhar ke ilaj kya hai?">Hinglish Query</button>
-              <button class="chip-btn" data-question="मधुमेह के लक्षण क्या हैं?" lang="hi">हिंदी: मधुमेह के लक्षण</button>
             </div>
 
             <div class="quick-chips" id="privateChips">
@@ -106,16 +102,6 @@
               <a class="chip-btn" style="text-decoration:none;" href="/my#history">Search history</a>
             </div>
 
-            <!-- Trust / Architecture Row -->
-            <div class="bento-trust-row">
-              <span><i class="fa-solid fa-check"></i> SMART lnc.ltc TF-IDF</span>
-              <span><i class="fa-solid fa-check"></i> Dense Embeddings (MiniLM)</span>
-              <span><i class="fa-solid fa-check"></i> PageRank &amp; HITS</span>
-              <span><i class="fa-solid fa-check"></i> Naive Bayes &amp; kNN Intent</span>
-              <span><i class="fa-solid fa-check"></i> K-Means / HAC Clusters</span>
-              <span><i class="fa-solid fa-check"></i> Verifiable Citations</span>
-              <span><i class="fa-solid fa-check"></i> Selective Abstention</span>
-            </div>
           </div>
           
           <!-- Bottom Left: Wide CTA Card with Generous Breathing Space -->
@@ -147,7 +133,6 @@
       <a href="/" class="menu-link-item">Home</a>
       <a href="/library" class="menu-link-item">Health Library</a>
       <a href="/my" class="menu-link-item">My Health</a>
-      <a href="/about" class="menu-link-item">About IR System</a>
     </div>
   </div>
 
@@ -159,11 +144,6 @@
       <p id="infoModalDesc" class="info-desc">Description</p>
     </div>
   </div>
-
-  <!-- Footer -->
-  <footer class="app-footer">
-    <p>HealthNest • Verifiable Medical RAG Engine • NIH MedQuAD Dataset • Built with Porter Stemmer, SMART lnc.ltc, BM25, Dense & RRF</p>
-  </footer>
 
   <script type="module" src="js/home.js"></script>
 </body>

@@ -3,6 +3,7 @@
  */
 
 import { askQuestion, fetchClusters, openAnswer, prettyQtype } from "./api.js";
+import { createSearchEvidencePanel } from "./search-evidence.js";
 
 const escapeHtml = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -17,7 +18,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const queryTitle = document.getElementById("queryTitle");
   const tagRetriever = document.getElementById("tagRetriever");
-  const tagModel = document.getElementById("tagModel");
   const tagStatus = document.getElementById("tagStatus");
   const skeletonLoader = document.getElementById("skeletonLoader");
   const resultsSection = document.getElementById("resultsSection");
@@ -25,6 +25,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const answerStatusBadge = document.getElementById("answerStatusBadge");
   const sentencesContainer = document.getElementById("sentencesContainer");
   const sourcesContainer = document.getElementById("sourcesContainer");
+  const webEvidence = createSearchEvidencePanel();
 
   if (!question) {
     queryTitle.textContent = "No question specified.";
@@ -41,16 +42,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   const enableAbstain = localStorage.getItem("hn_abstain") !== "false";
   const enableChecker = localStorage.getItem("hn_checker") !== "false";
 
-  const linkSelect = document.getElementById("linkMode");
   const tagMemory = document.getElementById("tagMemory");
   const permissionContainer = document.getElementById("permissionContainer");
   const savedMode = localStorage.getItem("hn_link");
-  if ([...linkSelect.options].some((o) => o.value === savedMode)) linkSelect.value = savedMode;
-  linkSelect.addEventListener("change", () => {
-    localStorage.setItem("hn_link", linkSelect.value);
-    if (!urlParams.get("q")) sessionStorage.setItem("hn_question", question);
-    window.location.reload();
-  });
+  const linkMode = ["both", "pagerank", "hits", "off"].includes(savedMode) ? savedMode : "both";
+  const ageCache = new Map();
+  let ageRequest = 0;
 
   // Rocchio feedback marks for the sources on screen: chunk_id -> "relevant" | "non_relevant".
   // Declared before the first answer is drawn, because renderAnswerData() resets it.
@@ -70,12 +67,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     model,
     enable_abstain: enableAbstain,
     enable_checker: enableChecker,
-    link_mode: linkSelect.value,
+    link_mode: linkMode,
     use_profile: localStorage.getItem("hn_use_profile") !== "false"
   };
 
   tagRetriever.textContent = `Retriever: ${retriever.toUpperCase()}`;
-  tagModel.textContent = "Model: loading...";
 
   const minLoadTime = 1750;
   const startTime = Date.now();
@@ -91,7 +87,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Multi-phase progress pipeline step simulation
   const step2Timer = setTimeout(() => {
     if (skeletonStatusText) skeletonStatusText.textContent = "Phase 2: Reciprocal Rank Fusion (RRF k=60)...";
-    if (skeletonStatusSub) skeletonStatusSub.textContent = "Merging sparse keyword rankings and dense vector cosine similarities...";
+    if (skeletonStatusSub) skeletonStatusSub.textContent = retriever === "rrf" ? "Combining TF-IDF cosine and BM25 rank positions..." : "Merging sparse keyword rankings and dense vector cosine similarities...";
     if (trackFill1) trackFill1.style.width = "100%";
     if (stepNode2) stepNode2.classList.add("active");
   }, 550);
@@ -158,20 +154,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const all = s.supported === s.total;
     badge.className = `answer-badge summary-badge ${all ? "badge-supported" : "badge-partial"}`;
     badge.textContent = `${s.supported} of ${s.total} sentences supported`;
-    document.getElementById("summaryMeta").textContent =
-      `Written by ${s.model_used || data.model} (${GENERATOR_LABELS[s.provider] || s.provider}) from all ${s.pages} retrieved pages below. ` +
-      "Every sentence cites its page and is checked against it; underlined sentences were not found there. The verified answer follows.";
   }
 
   function renderAnswerData(data) {
     renderSummary(data);
+    webEvidence.update(data);
     tagStatus.textContent = `Status: ${data.status.toUpperCase()}`;
-    const engine = GENERATOR_LABELS[data.generator];
-    const used = data.model_used || data.model;
-    tagModel.textContent = data.generator === "mock" ? "Model: Offline extractive (no AI service reachable)"
-      : data.local_only ? `Model: ${engine || "local"} (this computer)` : engine ? `Model: ${used} (${engine})` : `Model: ${used}`;
-    tagModel.title = data.model_used && data.model_used !== data.model && data.generator !== "verbatim"
-      ? `${data.model} was unavailable, so ${data.model_used} answered instead.` : "";
+    loadAgeGroup(data);
     tagMemory.hidden = !data.memory_used;
     tagMemory.textContent = data.local_only ? "Used your documents · stayed on this computer"
       : `Used your documents · sent to ${GENERATOR_LABELS[data.generator] || "the AI model"} to write the answer`;
@@ -345,6 +334,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           ${src.url && src.url.startsWith("https://") ? `<p style="font-size:13px; margin-top:8px;"><a href="${escapeHtml(src.url)}" target="_blank" rel="noopener noreferrer">Read on Wikipedia</a> (CC BY-SA)</p>` : ""}
           ${src.origin === "prescription" || src.origin === "report" ? "" : `<div style="margin-top:14px; font-size:13px; color:#64748b; display:flex; gap:20px; flex-wrap:wrap;">
             <span>Retrieval Score: <strong>${escapeHtml(src.score)}</strong></span>
+            ${src.rrf_score != null ? `<span>TF-IDF rank: <strong>${escapeHtml(src.tfidf_rank ?? "—")}</strong></span><span>BM25 rank: <strong>${escapeHtml(src.bm25_rank ?? "—")}</strong></span><span>RRF: <strong>${escapeHtml(src.rrf_score.toFixed(6))}</strong></span>` : ""}
             ${src.link ? `${src.link.pagerank !== undefined ? `<span>PageRank: <strong>${escapeHtml(src.link.pagerank)}</strong></span>` : ""}
             <span>HITS authority / hub: <strong>${escapeHtml(src.link.authority)} / ${escapeHtml(src.link.hub)}</strong></span>` : ""}
             <span>Matched Terms: ${src.matched_terms && src.matched_terms.length ? escapeHtml(src.matched_terms.join(", ")) : "N/A"}</span>
@@ -357,9 +347,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // Render IR Inspector with smooth delays
     if (data.inspector) {
-      document.getElementById("inspectorSparseList").innerHTML = (data.inspector.sparse_top5 || []).map((id) => `<li>${id}</li>`).join("");
-      document.getElementById("inspectorDenseList").innerHTML = (data.inspector.dense_top5 || []).map((id) => `<li>${id}</li>`).join("");
-      document.getElementById("inspectorFusedList").innerHTML = (data.inspector.fused_top5 || []).map((id) => `<li>${id}</li>`).join("");
+      const lexical = data.retriever === "rrf";
+      document.getElementById("inspectorSparseHeading").textContent = data.retriever === "bm25" ? "BM25 Top-5" : "TF-IDF Cosine Top-5";
+      document.getElementById("inspectorSecondHeading").textContent = lexical ? "BM25 Top-5" : "Dense Top-5 (MiniLM)";
+      document.getElementById("inspectorFinalHeading").textContent = "Final Top-5";
+      document.getElementById("inspectorFusionNote").textContent = lexical
+        ? "RRF combines TF-IDF cosine and BM25 ranks: 1/(60 + TF-IDF rank) + 1/(60 + BM25 rank). Missing ranks contribute zero. The final order also reflects enabled link analysis and profile personalisation."
+        : "Compare keyword and semantic retrieval rankings with the final results. Hybrid uses RRF to combine TF-IDF and Dense.";
+      document.getElementById("inspectorSparseList").innerHTML = (data.inspector.sparse_top5 || []).map((id) => `<li>${escapeHtml(id)}</li>`).join("");
+      document.getElementById("inspectorDenseList").innerHTML = ((lexical ? data.inspector.bm25_top5 : data.inspector.dense_top5) || []).map((id) => `<li>${escapeHtml(id)}</li>`).join("");
+      document.getElementById("inspectorFusedList").innerHTML = (data.inspector.fused_top5 || []).map((id) => `<li>${escapeHtml(id)}</li>`).join("");
       const links = data.inspector.link_analysis || {};
       const pages = data.wikipedia_pages || [];
       const rows = (items) => items.length ? items.map((t) => `<li>${escapeHtml(t.topic)} <strong>${escapeHtml(t.score)}</strong></li>`).join("") : "<li>Not used for this answer</li>";
@@ -423,8 +420,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function renderUnderstanding(c) {
     const tagTopic = document.getElementById("tagTopic");
-    const tagIntent = document.getElementById("tagIntent");
-    tagTopic.hidden = tagIntent.hidden = true;
+    tagTopic.hidden = true;
     const topics = document.getElementById("xpTopics");
     const qtype = document.getElementById("xpQtype");
     const votes = document.getElementById("xpVotes");
@@ -437,10 +433,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (c.category && !c.out_of_domain) {
       tagTopic.textContent = `Topic: ${c.category}`;
       tagTopic.hidden = false;
-    }
-    if (c.qtype) {
-      tagIntent.textContent = `Asking about: ${prettyQtype(c.qtype)}`;
-      tagIntent.hidden = false;
     }
     probRows(topics, c.topics, (t) => t.label);
     if (!c.category && !c.out_of_domain) {
@@ -462,6 +454,48 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // Topic clusters: loaded when the tab is opened, cached per (method, k)
+  async function loadAgeGroup(data) {
+    const tag = document.getElementById("tagAgeGroup");
+    const requestId = ++ageRequest;
+    tag.replaceChildren();
+    tag.hidden = true;
+    const category = data.classification && data.classification.category;
+    // Only send the public condition label, never the question or patient-document text.
+    if (!category || data.memory_used || ["self_harm", "out_of_scope"].includes(data.status)) return;
+    tag.hidden = false;
+    tag.textContent = "Age group: checking evidence…";
+    try {
+      let info = ageCache.get(category);
+      if (!info) {
+        const response = await fetch(`/api/age-group?topic=${encodeURIComponent(category.slice(0, 150))}`);
+        if (!response.ok) throw new Error("Age-group evidence is currently unavailable.");
+        info = await response.json();
+        ageCache.set(category, info);
+      }
+      if (requestId !== ageRequest) return;
+      if (info.status !== "found") {
+        tag.textContent = "Age group: not established";
+        tag.title = info.reason || "No clear source identifies a most-affected age group.";
+        return;
+      }
+      const url = new URL(info.source_url);
+      if (!["https:", "http:"].includes(url.protocol)) throw new Error("No valid evidence link.");
+      const source = document.createElement("a");
+      source.href = url.href;
+      source.target = "_blank";
+      source.rel = "noopener noreferrer";
+      source.referrerPolicy = "no-referrer";
+      source.textContent = `Most affected: ${info.age_group} ↗`;
+      source.title = `${info.population || ""}\n${info.quote}\n${info.source_title}`;
+      tag.replaceChildren(source);
+      tag.title = "Age-group evidence for the condition, not a prediction about you.";
+    } catch (error) {
+      if (requestId !== ageRequest) return;
+      tag.textContent = "Age group: unavailable";
+      tag.title = error.message;
+    }
+  }
+
   function resetClusters() {
     clusterCache.clear();
     if (document.getElementById("xp-clusters").classList.contains("active")) loadClusters();
