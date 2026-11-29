@@ -17,6 +17,9 @@ Temperature is 0.0 for deterministic, verifiable answers.
 
 import logging
 import re
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import List, Dict, Any, Tuple
 from urllib.parse import urlparse
 
@@ -26,10 +29,52 @@ import config
 from backend.ir.text import tokenize
 
 logger = logging.getLogger(__name__)
+_json_output = ContextVar("llm_json_output", default=False)
+_failures = ContextVar("llm_provider_failures", default=())
+_max_wait = ContextVar("llm_max_rate_limit_wait", default=None)
+_actual_model = ContextVar("llm_actual_model", default=None)  # hosted model that wrote the last reply
+
+
+@contextmanager
+def structured_output(max_rate_limit_wait=None):
+    """JSON replies; background callers (web evidence) may also wait longer for a per-minute limit."""
+    token = _json_output.set(True)
+    wait = _max_wait.set(max_rate_limit_wait) if max_rate_limit_wait is not None else None
+    try:
+        yield
+    finally:
+        _json_output.reset(token)
+        if wait is not None:
+            _max_wait.reset(wait)
+
+
+def generation_failures():
+    return list(_failures.get())
+
+
+def _record_failure(provider, exc):
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if status == 429:
+        reason = "rate_limited"
+    elif status in (401, 403):
+        reason = "authentication_or_access"
+    elif isinstance(exc, requests.Timeout):
+        reason = "timeout"
+    elif isinstance(exc, requests.ConnectionError):
+        reason = "connection_failed"
+    elif status:
+        reason = "provider_http_error"
+    else:
+        reason = "provider_response_error"
+    # Keep only categories, never API keys, request text or response bodies.
+    _failures.set((*_failures.get(), {"provider": provider, "reason": reason, "http_status": status}))
 
 
 def _call_openai(messages: List[Dict[str, str]], model: str, temperature: float) -> str:
     payload: Dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature}
+    if _json_output.get():
+        payload["response_format"] = {"type": "json_object"}
     headers = {"Authorization": f"Bearer {config.OPENAI_API_KEY}", "Content-Type": "application/json"}
     res = requests.post(config.OPENAI_API_URL, headers=headers, json=payload, timeout=config.LLM_TIMEOUT_SECONDS)
     if res.status_code == 400 and "temperature" in (res.text or ""):
@@ -52,9 +97,11 @@ def _hosted_provider(model: str) -> str:
 def _try_hosted(messages: List[Dict[str, str]], model: str, temperature: float) -> Tuple[str, str]:
     """Chosen hosted provider first, then the other configured one with its default model. ('', '') if none worked."""
     first = _hosted_provider(model)
-    chain = [(first, model)]
     other = "groq" if first == "openai" else "openai"
-    chain.append((other, (config.GROQ_MODELS if other == "groq" else config.OPENAI_MODELS or [""])[0]))
+    # Groq limits (tokens per minute AND per day) are per model, so a rate-limited Groq model
+    # falls through to the next Groq model before leaving the provider.
+    chain = [(first, model)] + [("groq", m) for m in config.GROQ_MODELS if first == "groq" and m != model]
+    chain += ([("groq", m) for m in config.GROQ_MODELS] if other == "groq" else [("openai", (config.OPENAI_MODELS or [""])[0])])
     for provider, name in chain:
         key = config.OPENAI_API_KEY if provider == "openai" else config.GROQ_API_KEY
         if not key or not name:
@@ -62,8 +109,10 @@ def _try_hosted(messages: List[Dict[str, str]], model: str, temperature: float) 
         try:
             text = (_call_openai if provider == "openai" else _call_groq)(messages, name, temperature)
             if text:
+                _actual_model.set(name)
                 return text, provider
         except Exception as exc:
+            _record_failure(provider, exc)
             logger.warning("%s call failed (%s); falling back.", provider, exc)
     return "", ""
 
@@ -76,6 +125,8 @@ def used_model(provider: str, requested: str):
     if provider == "ollama":
         return requested if ":" in requested else config.OLLAMA_MODELS[0]
     if provider in ("openai", "groq"):
+        if _actual_model.get():
+            return _actual_model.get()
         if ":" not in requested and requested != config.MOCK_MODEL and _hosted_provider(requested) == provider:
             return requested
         models = config.OPENAI_MODELS if provider == "openai" else config.GROQ_MODELS
@@ -83,16 +134,42 @@ def used_model(provider: str, requested: str):
     return None
 
 
+GROQ_MAX_RATE_LIMIT_WAIT = 20.0  # seconds; longer waits fail fast instead of stalling a request
+
+
+def _retry_after_seconds(res) -> float:
+    """Seconds Groq asks us to wait on a 429, from retry-after or x-ratelimit-reset-tokens ('1m2.5s')."""
+    value = res.headers.get("retry-after") or res.headers.get("x-ratelimit-reset-tokens") or ""
+    try:
+        return float(value)
+    except ValueError:
+        parts = re.fullmatch(r"(?:(\d+)m)?(?:([\d.]+)s)?", value.strip())
+        if not parts or not any(parts.groups()):
+            return GROQ_MAX_RATE_LIMIT_WAIT + 1
+        return int(parts.group(1) or 0) * 60 + float(parts.group(2) or 0)
+
+
 def _call_groq(messages: List[Dict[str, str]], model: str, temperature: float) -> str:
-    res = requests.post(
-        config.GROQ_API_URL,
-        headers={
-            "Authorization": f"Bearer {config.GROQ_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json={"model": model, "messages": messages, "temperature": temperature},
-        timeout=config.LLM_TIMEOUT_SECONDS,
-    )
+    payload = {"model": model, "messages": messages, "temperature": temperature}
+    if _json_output.get():
+        payload["response_format"] = {"type": "json_object"}
+    for attempt in (1, 2):
+        res = requests.post(
+            config.GROQ_API_URL,
+            headers={
+                "Authorization": f"Bearer {config.GROQ_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=config.LLM_TIMEOUT_SECONDS,
+        )
+        # Free-tier per-minute token limits reset within seconds; wait once rather than fail.
+        if res.status_code == 429 and attempt == 1:
+            wait = _retry_after_seconds(res)
+            if wait <= (_max_wait.get() or GROQ_MAX_RATE_LIMIT_WAIT):
+                time.sleep(wait + 0.5)
+                continue
+        break
     res.raise_for_status()
     return res.json()["choices"][0]["message"]["content"].strip()
 
@@ -105,6 +182,7 @@ def _call_ollama(messages: List[Dict[str, str]], model: str, temperature: float)
             "messages": messages,
             "stream": False,
             "options": {"temperature": temperature},
+            **({"format": "json"} if _json_output.get() else {}),
         },
         timeout=config.LLM_TIMEOUT_SECONDS,
     )
@@ -123,6 +201,8 @@ def generate_llm_response(
     Never raises on provider failure; degrades to the next provider instead.
     local_only=True (used whenever a prescription is involved) never contacts another computer.
     """
+    _failures.set(())
+    _actual_model.set(None)
     if local_only:
         host = urlparse(config.OLLAMA_BASE_URL).hostname
         if model != config.MOCK_MODEL and host in ("localhost", "127.0.0.1", "::1"):
@@ -131,6 +211,7 @@ def generate_llm_response(
                 if text:
                     return text, "ollama"
             except Exception as exc:
+                _record_failure("ollama", exc)
                 logger.info("Local Ollama unavailable (%s); using offline generator.", type(exc).__name__)
         return generate_mock_rag_answer(messages), "mock"
 
@@ -141,6 +222,7 @@ def generate_llm_response(
                 if text:
                     return text, "ollama"
             except Exception as exc:
+                _record_failure("ollama", exc)
                 logger.info("Ollama unavailable (%s); falling back.", exc)
             # Local model missing -> the first configured hosted default.
             model = (config.OPENAI_MODELS[0] if config.OPENAI_API_KEY and config.OPENAI_MODELS

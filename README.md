@@ -48,7 +48,7 @@ backend/
   rag/              safety.py · abstain.py · prompt.py · llm_client.py · generator.py · checker.py
   memory/           store.py (SQLite patient memory) · prescription.py (PDF reading, verbatim answers) · report.py (test reports)
   web/              wikipedia.py (permission-based fallback)
-frontend/           index · answer · library · my · about  (+ js/, css/, assets/)
+frontend/           index · answer · library · my  (+ js/, css/, assets/)
 data/               raw/health_qa.csv · lexicon_hinglish_health.tsv · processed/ (generated cache)
 eval/               make_testset.py · run_retrieval_eval.py · results/
 tests/              test_ir_core.py (IR maths) · test_api.py (API contract)
@@ -74,7 +74,45 @@ config.py           all tunable parameters and paths
 | GET · DELETE | `/api/history` | list / clear search history (`DELETE /api/history/<id>`) |
 | DELETE | `/api/me` | delete everything stored for this patient |
 
-`retriever` ∈ `sparse` · `bm25` · `dense` · `hybrid` (default). Invalid input returns `400 {"error": …}`.
+`retriever` ∈ `sparse` · `bm25` · `dense` · `hybrid` (default) · `rrf`. Invalid input returns `400 {"error": …}`.
+
+### TF-IDF + BM25 RRF
+
+The fifth home-search option, **RRF · TF-IDF + BM25**, combines two lexical result
+lists. TF-IDF ranks passages by SMART lnc.ltc cosine similarity; BM25 ranks them
+independently. From at least 20 candidates per branch, it merges their union with
+`RRF(d) = 1/(60 + tfidf_rank(d)) + 1/(60 + bm25_rank(d))`; a missing rank contributes
+zero. Raw cosine and BM25 scores are retained for inspection but never added.
+The constant 60 is separate from the requested output `top_k` (1–10).
+
+The existing **Hybrid** option continues to fuse TF-IDF with dense MiniLM results.
+Both modes subsequently apply the configured PageRank/HITS and profile ranking.
+RRF source cards show each branch's rank and the pre-link fusion score; the Retrieval
+Models inspector shows TF-IDF, BM25 and the final order. Rocchio feedback in lexical
+RRF changes the TF-IDF branch and keeps BM25's original query.
+
+Reference: [Cormack, Clarke & Büttcher, SIGIR 2009](https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf).
+This implementation does not claim improved retrieval quality without a new benchmark.
+
+### Web claim checks and age-group evidence
+
+Public main searches also load a separate **Web evidence response** on the answer
+page, with citations and the same claim bar for its answer statements. It runs
+after the main answer is ready, reuses the existing verification rules, and saves
+its checks to private report history. The homepage contains only the main search;
+the separate verification search and aggregate counter are removed. Document-based and safety responses skip
+this automatic web check; unavailable evidence does not interrupt the main answer.
+Run `make claim-search` in a separate terminal to install/start official SearXNG
+with Google, Yahoo, Mojeek, Brave, DuckDuckGo and JSON enabled. Restart HealthNest after backend changes. Full setup,
+limitations and privacy details are in [docs/CLAIM_VERIFICATION.md](docs/CLAIM_VERIFICATION.md).
+
+The answer page can independently look up the most affected age group from public
+health sources via SearXNG. Only a clear quoted prevalence/incidence comparison is
+shown, with a source link and population context on hover. Only the classified topic
+label is searched, never the question, profile, or patient document text. The badge
+remains unavailable when evidence, search, or the model is unavailable; it is not a
+patient-specific risk assessment. The model badge, ranking selector, summary provider
+attribution and answer-page footer have been removed.
 `/api/ask` also accepts `use_profile` (default true) and returns `classification` and `personal` (the "For you" panel).
 It also accepts `summary` (default true, `SUMMARY=false` in `.env` turns it off) and returns `summary`: an overview of one or two
 paragraphs that the model writes from **all** retrieved pages (`backend/rag/summary.py`). Every sentence cites its page and is
@@ -154,7 +192,15 @@ See [docs/IR_CONCEPT_MAP.md](docs/IR_CONCEPT_MAP.md) for the mapping to course c
 ```bash
 make test    # IR maths + API contract tests
 make eval    # P@k / Recall@5 / MRR for all retrievers → eval/results/
+make benchmark-install  # optional official BEIR dependencies
+make benchmark          # BEIR nDCG / MAP / Recall / Precision / MRR for all five modes
 ```
+
+The BEIR benchmark compares the existing 120 multilingual graded queries against
+the HealthNest corpus, saves reproducible runs and reports per-language metrics.
+See [docs/BEIR_BENCHMARK.md](docs/BEIR_BENCHMARK.md) for setup, exports, the
+collection-only workflow and relevance-label limitations. A completed summary is
+available at `/api/eval/beir`; historical `/api/eval/summary` results are preserved.
 
 > **Corpus size.** `data/raw/health_qa.csv` is a small curated set (27 Q&As → 54 passages).
 > Evaluation queries are the corpus questions themselves, so the scores
