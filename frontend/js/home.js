@@ -3,7 +3,7 @@
  * Bento Box Design System (Dr. Preeti layout) + Live IR Typeahead & Answer Page Navigation.
  */
 
-import { clearHistory, fetchHistory, fetchSuggestions, openAnswer } from "./api.js";
+import { classifyQuery, clearHistory, fetchHistory, fetchProfile, fetchSuggestions, openAnswer, prettyQtype } from "./api.js";
 
 document.addEventListener("DOMContentLoaded", () => {
   // 1. Elite Preloader
@@ -252,6 +252,111 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!suggestDropdown.contains(e.target) && e.target !== searchInput) hide();
       });
     }
+  }
+
+  // 6b. Retrieval model picker inside the search bar (read by the answer page)
+  const engineSelect = document.getElementById("engineSelect");
+  if (engineSelect) {
+    const saved = localStorage.getItem("hn_retriever");
+    if ([...engineSelect.options].some((o) => o.value === saved)) engineSelect.value = saved;
+    engineSelect.addEventListener("change", () => {
+      localStorage.setItem("hn_retriever", engineSelect.value);
+      searchInput && searchInput.focus();
+    });
+  }
+
+  // 6c. Live query understanding: what the classifiers think the question is about, while typing.
+  //     Medical topic = vector-space kNN vote (backed up by Naive Bayes), intent = Naive Bayes question type.
+  const lens = document.getElementById("queryLens");
+  if (lens && searchInput) {
+    let lensTimer = null;
+    let lensCtrl = null;
+    const pct = (p) => `${Math.round((p || 0) * 100)}%`;
+    const pill = (label, value, prob, title) => {
+      const span = document.createElement("span");
+      span.className = "lens-pill";
+      span.title = title;
+      const l = document.createElement("span");
+      l.className = "lens-key";
+      l.textContent = label;
+      const v = document.createElement("strong");
+      v.textContent = value;
+      span.append(l, v);
+      if (prob !== undefined) {
+        const b = document.createElement("span");
+        b.className = "lens-pct";
+        b.textContent = pct(prob);
+        span.append(b);
+      }
+      return span;
+    };
+    const renderLens = (data) => {
+      lens.replaceChildren();
+      if (!data.ready) {
+        lens.append(Object.assign(document.createElement("span"), { className: "lens-muted", textContent: "Query classifiers are warming up…" }));
+        lens.hidden = false;
+        return;
+      }
+      const head = document.createElement("span");
+      head.className = "lens-head";
+      head.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Understanding`;
+      lens.append(head);
+      if (data.understood_as) {
+        lens.append(pill(data.language === "hindi" ? "हिंदी →" : "Hinglish →", data.understood_as, undefined,
+          "How the Hindi / Hinglish words were understood in English (lexicon + multilingual embeddings)"));
+      }
+      if (data.out_of_domain && !data.understood_as) {
+        lens.append(pill("Scope", "Not clearly medical", undefined, "Few of these words appear in the medical training questions"));
+      } else {
+        const cat = data.category ? (data.topics || [])[0] : null;
+        if (cat) lens.append(pill("Topic", cat.label, cat.probability, "Medical topic: kNN vote (vector space model) fused with Naive Bayes over 16k MedQuAD questions"));
+        const qt = (data.qtype_nb || [])[0];
+        if (qt) lens.append(pill("Asking about", prettyQtype(qt.label), qt.probability, "Question type: Multinomial Naive Bayes"));
+        if (data.agree) {
+          const ok = document.createElement("span");
+          ok.className = "lens-agree";
+          ok.title = "Naive Bayes and kNN predict the same topic";
+          ok.innerHTML = `<i class="fa-solid fa-check" aria-hidden="true"></i> NB + kNN agree`;
+          lens.append(ok);
+        }
+      }
+      lens.hidden = false;
+      requestAnimationFrame(() => lens.classList.add("visible"));
+    };
+    searchInput.addEventListener("input", () => {
+      clearTimeout(lensTimer);
+      const q = searchInput.value.trim();
+      if (q.split(/\s+/).filter(Boolean).length < 1 || q.length < 4) {
+        lens.classList.remove("visible");
+        lens.hidden = true;
+        return;
+      }
+      lensTimer = setTimeout(async () => {
+        if (lensCtrl) lensCtrl.abort();
+        lensCtrl = new AbortController();
+        try {
+          const data = await classifyQuery(q, { signal: lensCtrl.signal });
+          if (searchInput.value.trim() === q) renderLens(data);
+        } catch (err) {
+          if (err.name !== "AbortError") console.warn("Classifier:", err.message);
+        }
+      }, 320);
+    });
+  }
+
+  // 6d. Health profile chip: shows that searches are personalised (or invites to add a profile)
+  const profileChip = document.getElementById("profileChip");
+  if (profileChip) {
+    fetchProfile().then((data) => {
+      if (!data.profile) return;
+      const name = data.profile.name ? data.profile.name.split(" ")[0] : "you";
+      profileChip.replaceChildren();
+      const dot = document.createElement("span");
+      dot.className = "profile-dot";
+      profileChip.append(dot, `Personalised for ${name}`);
+      if (data.summary) profileChip.title = data.summary;
+      profileChip.classList.add("chip-profile");
+    }).catch(() => {});
   }
 
   // 7. Quick Chip Buttons

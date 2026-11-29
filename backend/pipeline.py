@@ -26,9 +26,13 @@ from backend.rag.abstain import evaluate_abstention
 from backend.rag.scope import HealthScope
 from backend.rag.generator import generate_answer
 from backend.rag.checker import verify_all_sentences
+from backend.rag.translate import translate_sentences
 from backend.data.loader import load_dataset
 from backend.data.chunker import chunk_dataset
 from backend.memory import prescription, report
+from backend.memory import profile as health_profile
+from backend.ir.classifier import build_and_cache_classifiers, load_classifiers
+from backend.ir.clustering import hac_cluster, kmeans_cluster
 from backend.web import wikipedia
 
 logger = logging.getLogger(__name__)
@@ -44,6 +48,12 @@ class HealthNestPipeline:
         self.hinglish_expander = HinglishExpander()
         self.chunks: List[Dict[str, Any]] = []
         self.link_graph: Optional[LinkGraph] = None
+        # Query understanding (IR Explorer): Naive Bayes + vector-space kNN, trained on MedQuAD focus areas
+        # and question types. Built once in a background thread, then cached in data/processed/.
+        self.nb_cat = None
+        self.vsm_cat = None
+        self.nb_qtype = None
+        self._clf_thread = None
         self.is_initialized = False
 
     def initialize(self):
@@ -80,14 +90,133 @@ class HealthNestPipeline:
         self.speller = SpellingCorrector((f"{c['question']} {c['text']}" for c in self.chunks), protected=lexicon_words)
         logger.info("Link graph: %d topics, %d links", len(self.link_graph.nodes), self.link_graph.n_edges)
 
+        self._load_classifiers()
+        self._attach_crosslingual()
         self.is_initialized = True
         logger.info("HealthNest Pipeline Initialization Complete!")
+
+    # ------------------------------------------------------------------
+    # Query understanding + clustering (the former IR Explorer, now part of every search)
+    # ------------------------------------------------------------------
+    def _load_classifiers(self) -> None:
+        try:
+            cached = load_classifiers()
+        except Exception as exc:  # stale pickle from another version: rebuild
+            logger.warning("Classifier cache unreadable (%s); rebuilding.", exc)
+            cached = None
+        if cached:
+            self.nb_cat, self.vsm_cat, self.nb_qtype = cached
+            return
+        import threading
+
+        def build():
+            try:
+                records, _ = load_dataset()
+                self.nb_cat, self.vsm_cat, self.nb_qtype = build_and_cache_classifiers(records)
+                logger.info("Query classifiers ready (%d categories, %d question types).",
+                            len(self.nb_cat.classes_), len(self.nb_qtype.classes_))
+            except Exception:
+                logger.exception("Building query classifiers failed")
+        logger.info("Classifier cache missing; training in the background...")
+        self._clf_thread = threading.Thread(target=build, daemon=True, name="clf-builder")
+        self._clf_thread.start()
+
+    def _attach_crosslingual(self) -> None:
+        """Hindi words missing from the lexicon -> closest English medical term (backend/ir/hinglish.py, CSLS).
+        Built synchronously: the MiniLM model must never be used from two threads at once (the Apple MPS
+        backend aborts the whole process). Vectors are cached in data/processed/, so later starts take ~0.1 s."""
+        try:
+            names = list(self.link_graph.nodes) + [t for ts in self.hinglish_expander.term_map.values() for t in ts]
+            self.hinglish_expander.attach_model(self.dense_retriever._get_model(), names,
+                                                cache_path=config.PROCESSED_DATA_DIR / "crosslingual_terms.npz")
+        except Exception:
+            logger.exception("Cross-lingual fallback could not be built; the lexicon still works")
+
+    @property
+    def classifiers_ready(self) -> bool:
+        return self.nb_cat is not None and self.vsm_cat is not None and self.nb_qtype is not None
+
+    def classify(self, query: str, top_n: int = 3) -> Dict[str, Any]:
+        """Medical category (Naive Bayes and kNN vote) and question type (Naive Bayes) of a query."""
+        self.initialize()
+        lang = detect_language(query)
+        understood = self.hinglish_expander.english_view(query) if lang != "english" else None
+        if not self.classifiers_ready:
+            return {"ready": False, "category_nb": [], "category_vsm": [], "qtype_nb": [], "agree": False,
+                    "language": lang, "understood_as": understood}
+        expanded, _ = self.hinglish_expander.expand_query(query)  # Hinglish words -> English medical terms
+        nb, vsm, qt = (self.nb_cat.predict(expanded, top_n=max(top_n, 5)), self.vsm_cat.predict(expanded, top_n=max(top_n, 5)),
+                       self.nb_qtype.predict(expanded, top_n=top_n))
+        top = lambda preds: next((p["label"] for p in preds if p.get("confidence") != "out-of-domain"), None)
+        ood = any(p.get("confidence") == "out-of-domain" for p in nb[:1])
+        # Fused topic: kNN vote + Naive Bayes posterior + how much of the topic's name the query covers.
+        # The coverage term breaks kNN ties between near-identical training questions
+        # ("symptoms of diabetes" vs "symptoms of diabetic retinopathy" both stem to 'diabet').
+        q_terms = set(tokenize(expanded))
+        # words that say what is asked, not about what ("symptoms of X", "X treatment")
+        generic = set(tokenize("symptoms signs treatment treat cure causes cause diagnosis prevention prevent risk outlook medicine "
+                               "medicines remedy remedies relief what is are how problems problem issues disorders disease diseases "
+                               "condition conditions health care living with"))
+        q_core = q_terms - generic
+        cands: Dict[str, Dict[str, float]] = {}
+        for key, preds in (("vsm", vsm), ("nb", nb)):
+            for p_ in preds:
+                if p_.get("confidence") != "out-of-domain":
+                    cands.setdefault(p_["label"], {"vsm": 0.0, "nb": 0.0})[key] = p_["probability"]
+        topics = []
+        for label, sc in cands.items():
+            lt = set(tokenize(label)) - generic or set(tokenize(label))  # "Problems with Taste" is about taste
+            coverage = len(lt & q_terms) / len(lt) if lt else 0.0
+            exact = bool(lt) and lt == q_core  # "kidney stones" -> "Kidney Stones", not "Kidney Stones in Children"
+            topics.append({"label": label, "vsm": sc["vsm"], "nb": sc["nb"], "coverage": round(coverage, 2),
+                           "score": sc["vsm"] + 0.5 * sc["nb"] + 0.8 * coverage + 0.4 * exact})
+        topics.sort(key=lambda t: -t["score"])
+        total = sum(t["score"] for t in topics) or 1.0
+        for t in topics:
+            t["probability"] = round(t["score"] / total, 4)
+            t["score"] = round(t["score"], 4)
+        # Only name a topic when the query covers at least half of its name: kNN on 2-3 words is easily fooled
+        # by a shared stem ("pimples on face" -> "Facing the Challenges of Chronic Kidney Disease").
+        confident = bool(topics) and topics[0]["coverage"] >= 0.5 and not ood
+        return {"ready": True, "category_nb": nb[:top_n], "category_vsm": vsm[:top_n], "qtype_nb": qt, "out_of_domain": ood,
+                "language": lang, "understood_as": understood,
+                "topics": topics[:top_n], "confident": confident, "category": topics[0]["label"] if confident else None, "qtype": top(qt),
+                "agree": bool(top(nb)) and top(nb) == top(vsm)}
+
+    def cluster(self, query: str, retriever_type: str = "hybrid", k: int = config.KMEANS_DEFAULT_K,
+                method: str = "kmeans", pool: int = config.CLUSTER_POOL) -> Dict[str, Any]:
+        """Groups the top retrieved passages into k topical clusters (K-Means++ or average-link HAC)."""
+        results = self.search(query, retriever_type=retriever_type, top_k=pool)
+        out = hac_cluster(results, k=k) if method == "hac" else kmeans_cluster(results, k=k)
+        rank = {r["chunk_id"]: i for i, r in enumerate(results, 1)}
+        # Centroid terms are Porter stems ("diseas"); show the most frequent word that produced each stem.
+        surface: Dict[str, Dict[str, int]] = {}
+        for r in results:
+            for w in re.findall(r"[A-Za-z][A-Za-z-]+", f"{r['chunk']['question']} {r['chunk']['text']}"):
+                for st in tokenize(w):
+                    surface.setdefault(st, {}).setdefault(w.lower(), 0)
+                    surface[st][w.lower()] += 1
+        readable = lambda st: max(surface[st].items(), key=lambda kv: kv[1])[0] if st in surface else st
+        # Label each cluster by what sets it apart: drop the query's own words and words every cluster shares.
+        q_stems = set(tokenize(self.hinglish_expander.expand_query(query)[0]))
+        shared = set.intersection(*(set(c["top_terms"][:8]) for c in out["clusters"])) if len(out["clusters"]) > 1 else set()
+        for c in out["clusters"]:
+            distinct = [t for t in c["top_terms"] if t not in q_stems and t not in shared and len(t) > 2]
+            c["top_terms"] = list(dict.fromkeys(readable(t) for t in (distinct or c["top_terms"])))[:5]
+            c["label"] = ", ".join(c["top_terms"][:3])
+            for item in c["items"]:
+                item["rank"] = rank.get(item["chunk_id"])
+            c["items"].sort(key=lambda it: it["rank"] or 99)
+        out["clusters"].sort(key=lambda c: min((it["rank"] or 99) for it in c["items"]) if c["items"] else 99)
+        out.update(method=method, retriever=retriever_type, total_docs=len(results))
+        out.pop("assignments", None)
+        return out
 
     # ------------------------------------------------------------------
     # Retrieval helpers
     # ------------------------------------------------------------------
     def _search(self, expanded_q: str, retriever_type: str, depth: int, fuse_depth: int, use_champion_lists: bool,
-                q_weights: Optional[Dict[str, float]] = None, q_vec=None) -> Tuple[list, list, list]:
+                q_weights: Optional[Dict[str, float]] = None, q_vec=None, dense_q: Optional[str] = None) -> Tuple[list, list, list]:
         """One retrieval pass. q_weights / q_vec, when given, replace the query string (Rocchio feedback)."""
         tfidf = TfIdfRetriever(self.index)
 
@@ -95,7 +224,7 @@ class HealthNestPipeline:
             return tfidf.search_weighted(q_weights, top_k=k) if q_weights else tfidf.search(expanded_q, top_k=k, use_champion_lists=use_champion_lists)
 
         def dense(k):
-            return self.dense_retriever.search_vector(q_vec, top_k=k) if q_vec is not None else self.dense_retriever.search(expanded_q, top_k=k)
+            return self.dense_retriever.search_vector(q_vec, top_k=k) if q_vec is not None else self.dense_retriever.search(dense_q or expanded_q, top_k=k)
 
         if retriever_type == "sparse":
             res = sparse(depth)
@@ -110,7 +239,8 @@ class HealthNestPipeline:
         return sparse_res, dense_res, HybridRetriever().fuse(sparse_res, dense_res, top_k=depth, fusion_method="rrf")
 
     def _retrieve(self, expanded_q: str, retriever_type: str, top_k: int, link_mode: str,
-                  use_champion_lists: bool = False, feedback: Optional[Dict[str, Any]] = None) -> Tuple[list, list, list, dict, dict]:
+                  use_champion_lists: bool = False, feedback: Optional[Dict[str, Any]] = None,
+                  profile: Optional[Dict[str, Any]] = None, dense_q: Optional[str] = None) -> Tuple[list, list, list, dict, dict]:
         """
         Returns (results, sparse_results, dense_results, link_info, feedback_info).
         Results are (optionally) Rocchio re-searched, link re-ranked and cut to top_k.
@@ -122,7 +252,7 @@ class HealthNestPipeline:
         """
         depth = top_k if link_mode == "off" else max(config.LINK_POOL, top_k)
         fuse_depth = max(top_k * 2, depth)
-        sparse_res, dense_res, results = self._search(expanded_q, retriever_type, depth, fuse_depth, use_champion_lists)
+        sparse_res, dense_res, results = self._search(expanded_q, retriever_type, depth, fuse_depth, use_champion_lists, dense_q=dense_q)
         info: Dict[str, Any] = {"applied": False, "first_dense_top": dense_res[0]["score"] if dense_res else None}
         if feedback:
             relevant, non_relevant = list(feedback.get("relevant", [])), list(feedback.get("non_relevant", []))
@@ -132,7 +262,7 @@ class HealthNestPipeline:
             elif info["mode"] == "pseudo":
                 gate = info["first_dense_top"]
                 if gate is None:
-                    gate = float(self.dense_retriever.encode_query(expanded_q) @ self.dense_retriever.vector_of(results[0]["chunk_id"])) if results else 0.0
+                    gate = float(self.dense_retriever.encode_query(dense_q or expanded_q) @ self.dense_retriever.vector_of(results[0]["chunk_id"])) if results else 0.0
                 if gate >= config.ROCCHIO_PRF_MIN_DENSE:
                     relevant = [r["chunk_id"] for r in results[:config.ROCCHIO_PRF_DOCS]]
                 else:
@@ -141,7 +271,7 @@ class HealthNestPipeline:
                 text = lambda cid: f"{self.index.chunks_map[cid]['question']} {self.index.chunks_map[cid]['text']}"
                 q_weights, added = rocchio.sparse_query(expanded_q, [text(c) for c in relevant], [text(c) for c in non_relevant], self.index)
                 vec = lambda ids: [v for v in (self.dense_retriever.vector_of(c) for c in ids) if v is not None]
-                q_vec = rocchio.dense_query(self.dense_retriever.encode_query(expanded_q), vec(relevant), vec(non_relevant))
+                q_vec = rocchio.dense_query(self.dense_retriever.encode_query(dense_q or expanded_q), vec(relevant), vec(non_relevant))
                 sparse_res, dense_res, results = self._search(expanded_q, retriever_type, depth + len(non_relevant),
                                                               fuse_depth + len(non_relevant), use_champion_lists, q_weights, q_vec)
                 # Passages the user called "Not relevant" are not shown again for this search.
@@ -149,6 +279,10 @@ class HealthNestPipeline:
                 results = [r for r in results if r["chunk_id"] not in drop][:depth]
                 info.update(applied=True, relevant=relevant, non_relevant=non_relevant, added_terms=added)
         results, link_info = self.link_graph.rerank(results, link_mode)
+        if profile:
+            results, moves = health_profile.rerank(results, profile, expanded_q)
+            info["profile_moves"] = [m for m in moves if m["to"] <= top_k and m["because"]]  # only what changed the shown pages
+            info["_pool"] = results  # deeper candidates: the "For you" panel may quote them (removed before the response)
         return results[:top_k], sparse_res, dense_res, link_info, info
 
     def _related(self, results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -263,6 +397,8 @@ class HealthNestPipeline:
         feedback: Optional[Dict[str, List[str]]] = None,  # explicit Rocchio marks {"relevant": [...], "non_relevant": [...]}
         pseudo_feedback: bool = config.PRF_DEFAULT,  # automatic Rocchio from the first search's top results
         spell_correct: bool = config.SPELL_CORRECT_DEFAULT,  # "Showing results for ..." on unknown words
+        profile: Optional[Dict[str, Any]] = None,  # the patient's health profile (age, gender, BMI) for personalised ranking
+        translate: bool = True,  # Hindi / Hinglish question -> verified English answer also shown in that language
     ) -> Dict[str, Any]:
         """
         Executes the complete RAG Q&A pipeline:
@@ -298,6 +434,7 @@ class HealthNestPipeline:
             "memory_used": False,
             "wikipedia_offer": None,
             "related": [],
+            "personal": None,
         }
 
         if safety["is_self_harm"]:
@@ -320,6 +457,8 @@ class HealthNestPipeline:
                 question = corrected
                 memory = prescription.analyse(question, patient_docs or [])  # e.g. "my heomoglobin" -> report line
         base["language"] = detect_language(question)
+        # Hindi / Hinglish: show how the question was understood in English ("मधुमेह के लक्षण" -> "diabetes symptoms")
+        base["understood_as"] = self.hinglish_expander.english_view(question) if base["language"] != "english" else None
         base["memory_used"] = memory["used"]
         base["local_only"] = memory["used"]
         lap("preproc_ms", t0)
@@ -333,22 +472,47 @@ class HealthNestPipeline:
         else:
             fb = feedback if (feedback and (feedback.get("relevant") or feedback.get("non_relevant"))) else ({"pseudo": True} if pseudo_feedback else None)
             result = self._ask_database(question, base, answered, retriever_type, top_k, model, link_mode,
-                                        enable_abstain, enable_checker, use_champion_lists, lap, fb)
+                                        enable_abstain, enable_checker, use_champion_lists, lap, fb, profile)
+        t0 = time.time()
+        pool = result.pop("_pool", [])
+        if result["status"] not in ("self_harm", "out_of_scope"):
+            result["classification"] = self.classify(question)
+            if profile or patient_docs:
+                result["personal"] = health_profile.personal_notes(question, result, profile, patient_docs or [], pool)
+        lap("explore_ms", t0)
+        t0 = time.time()
+        result["translation"] = None
+        lang = result.get("language")
+        todo = [s_ for s_ in result.get("sentences") or [] if s_.get("origin") in ("database", "wikipedia")]
+        if translate and lang in ("hindi", "hinglish") and todo:
+            out, provider = translate_sentences([s_["text"] for s_ in todo], lang, model=model, local_only=bool(result.get("local_only")))
+            if out:
+                for s_, t in zip(todo, out):
+                    s_["translation"] = t
+                result["translation"] = {"language": lang, "provider": provider}
+        lap("translation_ms", t0)
         lap("total_ms", start_time)
         return result
 
     def _ask_database(self, question, base, answered, retriever_type, top_k, model, link_mode,
-                      enable_abstain, enable_checker, use_champion_lists, lap, feedback=None) -> Dict[str, Any]:
+                      enable_abstain, enable_checker, use_champion_lists, lap, feedback=None, profile=None) -> Dict[str, Any]:
         expanded_q, added_terms = self.hinglish_expander.expand_query(question)
         concept_groups = self.hinglish_expander.get_concept_groups(question)
 
         t0 = time.time()
+        # Roman-script Hindi ("mujhe khansi hai") is outside what the multilingual model learned, so for Hindi /
+        # Hinglish questions the dense side searches with the English reading too ("cough").
+        dense_q = f"{question} {base['understood_as']}" if base.get("understood_as") else None
+        if dense_q and base.get("language") == "hinglish":
+            dense_q = base["understood_as"]
         results, sparse_res, dense_res, link_info, fb_info = self._retrieve(expanded_q, retriever_type, top_k, link_mode,
-                                                                            use_champion_lists, feedback)
+                                                                            use_champion_lists, feedback, profile, dense_q)
         lap("retrieval_ms", t0)
+        pool = fb_info.pop("_pool", None)
         sources = [self._source(i, item) for i, item in enumerate(results, 1)]
         out = {
             **base,
+            "_pool": pool or [],
             "expanded_query": expanded_q,
             "added_synonyms": added_terms,
             "sources": sources,
@@ -476,15 +640,18 @@ class HealthNestPipeline:
             raise ValueError(f"Unknown retriever_type '{retriever_type}'. Choose from {RETRIEVER_TYPES}.")
         top_k = max(1, min(int(top_k), MAX_TOP_K))
         expanded_q, _ = self.hinglish_expander.expand_query(query)
+        lang = detect_language(query)
+        view = self.hinglish_expander.english_view(query) if lang != "english" else None
+        dense_q = (view if lang == "hinglish" else f"{query} {view}") if view else expanded_q
 
         if retriever_type == "sparse":
             return TfIdfRetriever(self.index).search(expanded_q, top_k=top_k)
         if retriever_type == "bm25":
             return BM25Retriever(self.index).search(expanded_q, top_k=top_k)
         if retriever_type == "dense":
-            return self.dense_retriever.search(expanded_q, top_k=top_k)
+            return self.dense_retriever.search(dense_q, top_k=top_k)
         sparse_res = TfIdfRetriever(self.index).search(expanded_q, top_k=top_k * 2)
-        dense_res = self.dense_retriever.search(expanded_q, top_k=top_k * 2)
+        dense_res = self.dense_retriever.search(dense_q, top_k=top_k * 2)
         return HybridRetriever().fuse(sparse_res, dense_res, top_k=top_k, fusion_method="rrf")
 
 

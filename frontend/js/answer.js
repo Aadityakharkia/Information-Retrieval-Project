@@ -2,7 +2,7 @@
  * Dedicated Answer Page Logic (answer.js).
  */
 
-import { askQuestion, openAnswer } from "./api.js";
+import { askQuestion, fetchClusters, openAnswer, prettyQtype } from "./api.js";
 
 const escapeHtml = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -55,6 +55,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Rocchio feedback marks for the sources on screen: chunk_id -> "relevant" | "non_relevant".
   // Declared before the first answer is drawn, because renderAnswerData() resets it.
   const marks = new Map();
+  // Explore panel state (also declared before the first render)
+  let searchedFor = question;
+  const tabs = [...document.querySelectorAll(".explore-tab")];
+  const pct = (p) => `${Math.round((p || 0) * 100)}%`;
+  let clusterMethod = "kmeans";
+  let clusterK = 3;
+  const clusterCache = new Map();
 
   const payload = {
     question,
@@ -63,7 +70,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     model,
     enable_abstain: enableAbstain,
     enable_checker: enableChecker,
-    link_mode: linkSelect.value
+    link_mode: linkSelect.value,
+    use_profile: localStorage.getItem("hn_use_profile") !== "false"
   };
 
   tagRetriever.textContent = `Retriever: ${retriever.toUpperCase()}`;
@@ -138,6 +146,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     updateFeedbackBar();
     renderRelated(data.related || []);
     renderPermission(data);
+    renderUnderstanding(data.classification);
+    renderPersonal(data.personal);
+    searchedFor = (data.spelling && data.spelling.corrected) || question;
+    resetClusters();
 
     // Emergency Banner
     if (data.emergency_banner) {
@@ -217,6 +229,13 @@ document.addEventListener("DOMContentLoaded", async () => {
           sentencesContainer.appendChild(p);
         });
       }
+      if (data.translation) {
+        const t = document.createElement("p");
+        t.className = "report-remark translation-remark";
+        t.textContent = `${data.translation.language === "hindi" ? "हिंदी में" : "Hinglish mein"}: translated from the verified English answer below each line. ` +
+          "The badges and citations refer to the English sentence.";
+        sentencesContainer.appendChild(t);
+      }
       let lastOrigin = null;
       data.sentences.forEach((s, idx) => {
         if (s.origin && s.origin !== lastOrigin) {
@@ -241,10 +260,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         sDiv.innerHTML = `
-          <span>${escapeHtml(s.text)}</span>
+          <span${s.translation ? ' lang="' + (data.translation.language === "hindi" ? "hi" : "hi-Latn") + '" class="sentence-translated"' : ""}>${escapeHtml(s.translation || s.text)}</span>
           ${citationHTML}
           <span class="answer-badge ${badgeClass}" style="margin-left:12px; font-size:11px;">${badgeText}</span>
           ${s.note ? `<p class="report-note">${escapeHtml(s.note)}</p>` : ""}
+          ${s.translation ? `<p class="sentence-english" lang="en">English (verified): ${escapeHtml(s.text)}</p>` : ""}
         `;
 
         sentencesContainer.appendChild(sDiv);
@@ -308,6 +328,273 @@ document.addEventListener("DOMContentLoaded", async () => {
       document.getElementById("inspectorAuthorityList").innerHTML = rows(links.top_authorities || wiki("authority"));
       document.getElementById("inspectorHubList").innerHTML = rows(links.top_hubs || wiki("hub"));
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Explore this search (the former IR Explorer, now attached to every search)
+  // ---------------------------------------------------------------------------------------------
+  function openTab(name) {
+    tabs.forEach((t) => {
+      const on = t.dataset.tab === name;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", String(on));
+      const pane = document.getElementById(`xp-${t.dataset.tab}`);
+      pane.hidden = !on;
+      pane.classList.toggle("active", on);
+    });
+    if (name === "clusters") loadClusters();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => openTab(t.dataset.tab));
+    t.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      openTab(next.dataset.tab);
+    });
+  });
+
+  function probRows(container, items, labelOf) {
+    container.replaceChildren();
+    if (!items || !items.length) {
+      container.append(Object.assign(document.createElement("p"), { className: "private-meta", textContent: "No prediction." }));
+      return;
+    }
+    const max = Math.max(...items.map((x) => x.probability || 0), 0.0001);
+    items.forEach((item, i) => {
+      const row = document.createElement("div");
+      row.className = `prob-row${i === 0 ? " top" : ""}`;
+      const label = document.createElement("span");
+      label.className = "prob-label";
+      label.textContent = labelOf(item);
+      const track = document.createElement("span");
+      track.className = "prob-track";
+      const fill = document.createElement("span");
+      fill.className = "prob-fill";
+      fill.style.width = `${Math.max(3, ((item.probability || 0) / max) * 100)}%`;
+      track.append(fill);
+      const val = document.createElement("span");
+      val.className = "prob-val";
+      val.textContent = pct(item.probability);
+      row.append(label, track, val);
+      container.append(row);
+    });
+  }
+
+  function renderUnderstanding(c) {
+    const tagTopic = document.getElementById("tagTopic");
+    const tagIntent = document.getElementById("tagIntent");
+    tagTopic.hidden = tagIntent.hidden = true;
+    const topics = document.getElementById("xpTopics");
+    const qtype = document.getElementById("xpQtype");
+    const votes = document.getElementById("xpVotes");
+    if (!c || !c.ready) {
+      const msg = c ? "The query classifiers are still training; try again in a moment." : "Not classified for this kind of answer.";
+      [topics, qtype].forEach((el) => (el.textContent = msg));
+      votes.replaceChildren();
+      return;
+    }
+    if (c.category && !c.out_of_domain) {
+      tagTopic.textContent = `Topic: ${c.category}`;
+      tagTopic.hidden = false;
+    }
+    if (c.qtype) {
+      tagIntent.textContent = `Asking about: ${prettyQtype(c.qtype)}`;
+      tagIntent.hidden = false;
+    }
+    probRows(topics, c.topics, (t) => t.label);
+    if (!c.category && !c.out_of_domain) {
+      topics.prepend(Object.assign(document.createElement("p"), { className: "private-meta", textContent: "No confident topic: the words match too little of any topic name. Retrieval below does not depend on this." }));
+    }
+    probRows(qtype, c.qtype_nb, (t) => prettyQtype(t.label));
+    votes.innerHTML = `<table><thead><tr><th>Classifier</th><th>Top topic</th><th>p</th></tr></thead><tbody></tbody></table>
+      <p class="vote-verdict"></p>`;
+    const body = votes.querySelector("tbody");
+    [["Naive Bayes", c.category_nb], ["kNN (VSM)", c.category_vsm]].forEach(([name, preds]) => {
+      const top = (preds || [])[0];
+      const tr = document.createElement("tr");
+      [name, top ? top.label : "—", top ? pct(top.probability) : ""].forEach((v) => tr.append(Object.assign(document.createElement("td"), { textContent: v })));
+      body.append(tr);
+    });
+    const verdict = votes.querySelector(".vote-verdict");
+    verdict.textContent = c.out_of_domain ? "Few words of this question appear in the medical training questions." : c.agree ? "Both classifiers agree." : "The classifiers disagree; the fused topic decides.";
+    verdict.classList.toggle("agree", !!c.agree && !c.out_of_domain);
+  }
+
+  // Topic clusters: loaded when the tab is opened, cached per (method, k)
+  function resetClusters() {
+    clusterCache.clear();
+    if (document.getElementById("xp-clusters").classList.contains("active")) loadClusters();
+  }
+  document.querySelectorAll(".seg-btn").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.method) clusterMethod = b.dataset.method;
+    if (b.dataset.k) clusterK = parseInt(b.dataset.k, 10);
+    document.querySelectorAll(".seg-btn[data-method]").forEach((x) => x.classList.toggle("active", x.dataset.method === clusterMethod));
+    document.querySelectorAll(".seg-btn[data-k]").forEach((x) => x.classList.toggle("active", parseInt(x.dataset.k, 10) === clusterK));
+    loadClusters();
+  }));
+  async function loadClusters() {
+    const grid = document.getElementById("clusterGrid");
+    const meta = document.getElementById("clusterMeta");
+    const key = `${clusterMethod}:${clusterK}`;
+    let data = clusterCache.get(key);
+    if (!data) {
+      grid.innerHTML = `<div class="cluster-loading"><span class="mini-spinner"></span> Clustering the top pages with ${clusterMethod === "hac" ? "HAC" : "K-Means"} (k=${clusterK})…</div>`;
+      try {
+        data = await fetchClusters(searchedFor, { retriever, method: clusterMethod, k: clusterK });
+        clusterCache.set(key, data);
+      } catch (err) {
+        grid.innerHTML = "";
+        grid.append(Object.assign(document.createElement("p"), { className: "private-message error", textContent: err.message }));
+        return;
+      }
+    }
+    meta.textContent = `${data.total_docs} pages · ${data.clusters.length} clusters` +
+      (data.iterations ? ` · ${data.iterations} Lloyd iterations` : "") + (data.inertia !== undefined ? ` · inertia ${data.inertia}` : "");
+    grid.replaceChildren();
+    data.clusters.forEach((cl, i) => {
+      const card = document.createElement("article");
+      card.className = "cluster-x";
+      card.style.setProperty("--tone", `${[0, 150, 215, 30, 280, 345][i % 6]}`);
+      const head = document.createElement("div");
+      head.className = "cluster-x-head";
+      head.append(Object.assign(document.createElement("span"), { className: "cluster-x-num", textContent: `Cluster ${i + 1}` }),
+        Object.assign(document.createElement("span"), { className: "cluster-x-size", textContent: `${cl.size} page${cl.size === 1 ? "" : "s"}` }));
+      const terms = document.createElement("div");
+      terms.className = "cluster-x-terms";
+      (cl.top_terms || []).slice(0, 5).forEach((t) => terms.append(Object.assign(document.createElement("span"), { textContent: t })));
+      const list = document.createElement("ol");
+      list.className = "cluster-x-list";
+      (cl.items || []).forEach((it) => {
+        const li = document.createElement("li");
+        const rank = Object.assign(document.createElement("span"), { className: "cluster-x-rank", textContent: it.rank ? `#${it.rank}` : "" });
+        const btn = Object.assign(document.createElement("button"), { type: "button", className: "link-btn", textContent: it.question });
+        btn.title = "Ask this question";
+        btn.addEventListener("click", () => openAnswer(it.question));
+        li.append(rank, btn);
+        list.append(li);
+      });
+      card.append(head, terms, list);
+      grid.append(card);
+    });
+  }
+
+  // Pseudo (blind) relevance feedback, from the Feedback tab
+  document.getElementById("btnPseudo").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const label = btn.innerHTML;
+    btn.textContent = "Refining…";
+    try {
+      const data = await askQuestion({ ...payload, pseudo_feedback: true, save_history: false });
+      renderAnswerData(data);
+      const fb = (data.inspector && data.inspector.feedback) || {};
+      if (!fb.applied) document.getElementById("inspectorFeedback").textContent = `Pseudo feedback was not applied: ${fb.reason || "no confident first search"}`;
+      openTab("feedback");
+    } catch (err) {
+      document.getElementById("inspectorFeedback").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = label;
+    }
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // "For you": personalised by the health profile and the patient's own reports (all computed locally)
+  // ---------------------------------------------------------------------------------------------
+  function renderPersonal(p) {
+    const card = document.getElementById("personalCard");
+    const tag = document.getElementById("tagProfile");
+    card.replaceChildren();
+    tag.hidden = !(p && p.summary);
+    if (p && p.summary) tag.textContent = `Personalised: ${p.summary}`;
+    if (!p || (!p.has_content && !(p.groups && p.groups.length))) {
+      card.hidden = true;
+      return;
+    }
+    if (!p.has_content) {  // checked, nothing specific: say so in one quiet line
+      card.className = "personal-card compact";
+      const line = document.createElement("p");
+      const who = p.groups.join(" or ");
+      line.append(Object.assign(document.createElement("strong"), { textContent: p.name ? `For you, ${p.name.split(" ")[0]}: ` : "For you: " }),
+        `these pages say nothing specific to ${who}, so the answer applies to you as written.`);
+      card.append(line);
+      card.hidden = false;
+      return;
+    }
+    card.className = "personal-card";
+    const head = document.createElement("div");
+    head.className = "personal-head";
+    const h = document.createElement("h2");
+    h.id = "personalTitle";
+    h.textContent = p.name ? `For you, ${p.name.split(" ")[0]}` : "For you";
+    const sub = document.createElement("p");
+    sub.className = "private-meta";
+    sub.textContent = [p.summary, "Computed on this computer; your profile is never sent to an AI service."].filter(Boolean).join(" · ");
+    const edit = Object.assign(document.createElement("a"), { href: "/my#profile", className: "btn-pill btn-outline btn-small", textContent: "Edit profile" });
+    const left = document.createElement("div");
+    left.append(h, sub);
+    head.append(left, edit);
+    card.append(head);
+
+    if (p.bmi_note) card.append(Object.assign(document.createElement("p"), { className: "personal-bmi", textContent: p.bmi_note }));
+
+    if (p.report_flags && p.report_flags.length) {
+      const box = document.createElement("div");
+      box.className = "personal-block";
+      box.append(Object.assign(document.createElement("h3"), { textContent: "From your reports" }));
+      const list = document.createElement("div");
+      list.className = "flag-list";
+      p.report_flags.forEach((f) => {
+        const row = document.createElement("div");
+        row.className = `flag-row ${f.status}`;
+        const arrow = f.status === "above" ? "↑ High" : "↓ Low";
+        row.append(Object.assign(document.createElement("span"), { className: "flag-badge", textContent: arrow }),
+          Object.assign(document.createElement("strong"), { textContent: f.name }),
+          Object.assign(document.createElement("span"), { textContent: `${f.value}${f.unit ? " " + f.unit : ""} (range ${f.range})` }),
+          Object.assign(document.createElement("span"), { className: "flag-dev", textContent: f.deviation_pct ? `${f.deviation_pct}% ${f.status} range` : "" }),
+          Object.assign(document.createElement("span"), { className: "private-meta", textContent: f.filename }));
+        list.append(row);
+      });
+      box.append(list);
+      card.append(box);
+    }
+
+    if (p.highlights && p.highlights.length) {
+      const box = document.createElement("div");
+      box.className = "personal-block";
+      box.append(Object.assign(document.createElement("h3"), { textContent: `What these pages say about ${[...new Set(p.highlights.flatMap((hl) => hl.because))].join(", ") || "people like you"}` }));
+      p.highlights.forEach((hl) => {
+        const q = document.createElement("blockquote");
+        q.className = "personal-quote";
+        q.append(hl.text + " ");
+        if (hl.n) {
+          const cite = Object.assign(document.createElement("a"), { href: `#source_${hl.n}`, className: "citation-tag", textContent: `[${hl.n}]` });
+          cite.addEventListener("click", (e) => {
+            e.preventDefault();
+            const t = document.getElementById(`source_${hl.n}`);
+            if (t) { t.classList.add("highlighted"); t.scrollIntoView({ behavior: "smooth", block: "center" }); }
+          });
+          q.append(cite);
+        } else if (hl.title) {
+          const from = Object.assign(document.createElement("button"), { type: "button", className: "quote-from", textContent: `From: ${hl.title}` });
+          from.title = "Ask this question";
+          from.addEventListener("click", () => openAnswer(hl.title));
+          q.append(from);
+        }
+        box.append(q);
+      });
+      card.append(box);
+    }
+
+    if (p.moves && p.moves.length) {
+      const why = [...new Set(p.moves.flatMap((m) => m.because))];
+      const up = p.moves.filter((m) => m.to < m.from).length;
+      if (up) card.append(Object.assign(document.createElement("p"), { className: "private-meta personal-moves",
+        textContent: `Ranking: ${up} page${up === 1 ? "" : "s"} moved up because ${up === 1 ? "it mentions" : "they mention"} ${why.join(", ") || "your profile"} (profile-aware re-ranking, at most 2 places).` }));
+    }
+    card.append(Object.assign(document.createElement("p"), { className: "personal-disclaimer", textContent: "This is general information matched to your profile, not a diagnosis. Please discuss your results with a doctor." }));
+    card.hidden = false;
   }
 
   /**
@@ -394,6 +681,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
       });
       note.append("Showing results for ", strong, ". Search instead for ", again);
+    } else if (data.understood_as) {
+      const strong = document.createElement("strong");
+      strong.textContent = data.understood_as;
+      note.append(`Understood your ${data.language === "hindi" ? "Hindi" : "Hinglish"} question as `, strong, ".");
     } else if (data.wikipedia_suggestion) {
       const strong = document.createElement("strong");
       strong.textContent = data.wikipedia_suggestion;

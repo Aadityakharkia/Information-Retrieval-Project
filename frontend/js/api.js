@@ -73,6 +73,38 @@ export const deleteSearch = (id) => privateCall(`/api/history/${id}`, { method: 
 export const fetchDocuments = async () => (await privateCall("/api/documents")).documents;
 export const deleteDocument = (id) => privateCall(`/api/documents/${id}`, { method: "DELETE" });
 export const deleteEverything = () => privateCall("/api/me", { method: "DELETE" });
+export const fetchProfile = () => privateCall("/api/profile");
+export const saveProfile = (profile) => privateCall("/api/profile", {
+  method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile)
+});
+export const deleteProfile = () => privateCall("/api/profile", { method: "DELETE" });
+
+/** Query understanding: medical category + question type (Naive Bayes and kNN). */
+export async function classifyQuery(q, { signal } = {}) {
+  const response = await fetch(`${API_BASE}/api/classify?q=${encodeURIComponent(q)}`, { signal });
+  if (!response.ok) throw new Error(`Classifier returned HTTP ${response.status}`);
+  return response.json();
+}
+
+/** K-Means / HAC clusters of the passages retrieved for a query. */
+export async function fetchClusters(q, { retriever = "hybrid", method = "kmeans", k = 3 } = {}) {
+  const params = new URLSearchParams({ q, retriever, method, k });
+  const response = await fetch(`${API_BASE}/api/cluster?${params}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Clustering failed: HTTP ${response.status}`);
+  return data;
+}
+
+/** Display names for classifier labels ("susceptibility" -> "Who is at risk"). */
+export const QTYPE_LABELS = {
+  information: "What it is", symptoms: "Symptoms", treatment: "Treatment", causes: "Causes", susceptibility: "Who is at risk",
+  exams_and_tests: "Diagnosis & tests", prevention: "Prevention", outlook: "Outlook", complications: "Complications",
+  frequency: "How common", "genetic changes": "Genetics", "exams and tests": "Diagnosis & tests", inheritance: "Inheritance", stages: "Stages", research: "Research",
+  considerations: "Considerations", support_groups: "Support", "storage and disposal": "Storage", "side effects": "Side effects",
+  usage: "How to use", dosage: "Dosage", indication: "What it treats", interaction: "Interactions", "severe reaction": "Severe reactions",
+};
+export const prettyQtype = (q) => QTYPE_LABELS[q] || String(q || "").replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+
 export function uploadDocument(file) {
   const body = new FormData();
   body.append("file", file);

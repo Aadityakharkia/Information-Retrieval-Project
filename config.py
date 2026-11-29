@@ -187,3 +187,17 @@ HISTORY_LIMIT = 100            # searches kept per patient
 WIKIPEDIA_MAX_PAGES = 4
 WIKIPEDIA_TIMEOUT_SECONDS = 10
 WIKIPEDIA_USER_AGENT = "HealthNest/1.0 (educational information-retrieval project)"
+
+# Query understanding + result clustering (backend/ir/classifier.py, backend/ir/clustering.py).
+# Shown with every search ("Explore" panel) and live under the home search bar.
+CLASSIFIER_CACHE_PATH = PROCESSED_DATA_DIR / "classifiers.pkl"
+NB_ALPHA = 1.0                  # Lidstone smoothing for Multinomial Naive Bayes
+KNN_K = 5                       # neighbours for the vector-space (kNN) classifier
+KMEANS_DEFAULT_K = 3
+KMEANS_MAX_ITER = 30
+HAC_DEFAULT_K = 3
+CLUSTER_POOL = 10               # retrieved passages that are clustered
+
+# Health profile personalisation (backend/memory/profile.py). Retrieval-side only: the profile is never
+# put in an LLM prompt, so it never leaves this computer.
+PROFILE_BOOST_POSITIONS = 2.0   # a passage that matches the profile moves up by at most this many places

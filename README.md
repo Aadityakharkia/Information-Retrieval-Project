@@ -58,6 +58,9 @@ config.py           all tunable parameters and paths
 | POST | `/api/ask` | `{question, retriever?, top_k?, model?, enable_abstain?, enable_checker?, link_mode?, use_memory?, allow_wikipedia?, wikipedia_query?, feedback?, pseudo_feedback?, save_history?}` → answer, sentences + citations + support badges, sources, retrieval inspector, timings |
 | GET | `/api/suggest?q=` | type-ahead suggestions |
 | GET | `/api/search?q=&retriever=&top_k=` | retrieval only |
+| GET | `/api/classify?q=` | query understanding: medical topic (Naive Bayes + kNN, fused) and question type (Naive Bayes) |
+| GET | `/api/cluster?q=&retriever=&method=kmeans\|hac&k=` | topic clusters of the top 10 retrieved pages |
+| GET · PUT · DELETE | `/api/profile` | health profile `{name, gender, age, height_cm, weight_kg}` → BMI + WHO band |
 | GET | `/api/library?page=&limit=&search=` | browse the indexed corpus |
 | GET | `/api/models` | selectable models + server default |
 | GET | `/api/eval/summary` | retrieval benchmark report card |
@@ -67,6 +70,41 @@ config.py           all tunable parameters and paths
 | DELETE | `/api/me` | delete everything stored for this patient |
 
 `retriever` ∈ `sparse` · `bm25` · `dense` · `hybrid` (default). Invalid input returns `400 {"error": …}`.
+`/api/ask` also accepts `use_profile` (default true) and returns `classification` and `personal` (the "For you" panel).
+
+## Explore every search (former IR Explorer)
+
+- **In the search bar:** pick the retrieval model (Hybrid · BM25 · TF-IDF · Dense) inside the bar; while typing, a live
+  *Understanding* strip shows the predicted medical topic and question type (`backend/ir/classifier.py`, trained once and cached in `data/processed/classifiers.pkl`).
+- **On every answer:** topic and intent tags, plus an *Explore this search* panel with Understanding (classifier probabilities and votes),
+  Topic clusters (K-Means++ or average-link HAC, `backend/ir/clustering.py`, k = 2-5), Retrieval models, PageRank & HITS, and Feedback
+  (explicit Rocchio marks or one-click pseudo feedback).
+
+## Hindi and Hinglish
+
+- **Understanding:** a lexicon of ~380 Hindi (Devanagari) and Hinglish phrases (`data/lexicon_hinglish_health.tsv`), matched on whole
+  words, longest phrase first. Devanagari words it does not know are mapped to English topic names with the multilingual MiniLM
+  model, scored with CSLS to avoid "hub" false matches (`backend/ir/hinglish.py`); unclear words are left untranslated.
+  The page shows "Understood your Hindi question as *diabetes symptoms*".
+- **Retrieval:** sparse search uses the expanded query; dense search also uses the English reading (Roman-script Hindi is outside
+  what MiniLM learned). nDCG@10 on `eval/model_comparison/queries.json` (40 questions × 3 languages, hybrid):
+  English 0.313 → 0.328, Hinglish 0.284 → 0.422, Hindi 0.222 → 0.471.
+- **Answers:** generated and fact-checked in English, then each verified sentence is translated into Hindi or Hinglish
+  (`backend/rag/translate.py`); the English sentence stays underneath and the badges refer to it. A translation that changes any
+  number is discarded. Prescription and report lines are never translated. With the offline generator answers stay in English.
+
+## Health profile and blood reports
+
+- **Profile** (My Health → Health profile): name, gender, age, height, weight → BMI with the WHO band (Asia-Pacific note from 23).
+  Searches are personalised on retrieval only (`backend/memory/profile.py`): pages about the patient's groups (age band, sex, BMI)
+  move up by at most 2 places, and a *For you* panel quotes those sentences verbatim, states the BMI, and lists out-of-range values
+  from the patient's reports that relate to the question. The profile is never put in an LLM prompt. A question naming another group
+  ("fever in children") switches that kind of personalisation off.
+- **Blood test analysis** (`report.analyse`): every value with a printed range → unit, % outside the range, range bar, panel summary
+  (blood count, diabetes, lipids, kidney, liver, thyroid, vitamins, electrolytes) and a donut of in-range share. Lines with separate
+  male/female ranges are compared using the profile's gender. Out-of-range values show commonly associated conditions, medicines
+  doctors commonly use (education only, never doses) and everyday advice from `backend/memory/lab_knowledge.py`.
+- Try it with `data/samples/sample_blood_report.pdf` (demo data, fictional patient).
 
 `link_mode` ∈ `off` · `pagerank` · `hits` · `both` (default).
 
