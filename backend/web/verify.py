@@ -9,6 +9,7 @@ import ipaddress
 import json
 import re
 import socket
+import ssl
 import time
 from contextvars import ContextVar
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +24,10 @@ from backend.ir.text import ENGLISH_STOP_WORDS
 from backend.rag.llm_client import generate_llm_response, generation_failures, structured_output, used_model
 
 _json_diagnostic = ContextVar("web_json_diagnostic", default=None)
+# Some Python installations have no system CA bundle. Trust the public roots
+# shipped with Requests as well, while keeping hostname and certificate checks.
+_page_tls = ssl.create_default_context()
+_page_tls.load_verify_locations(cafile=requests.certs.where())
 
 
 def json_model_diagnostic():
@@ -112,8 +117,10 @@ def read_page(url):
     deadline = time.monotonic() + config.WEB_PAGE_DEADLINE_SECONDS
     for _ in range(4):
         parts, ip = public_url(url)
-        connection = (_PublicHTTPS if parts.scheme == "https" else _PublicHTTP)(
-            parts.hostname, port=parts.port, timeout=config.WEB_PAGE_TIMEOUT_SECONDS)
+        if parts.scheme == "https":
+            connection = _PublicHTTPS(parts.hostname, port=parts.port, timeout=config.WEB_PAGE_TIMEOUT_SECONDS, context=_page_tls)
+        else:
+            connection = _PublicHTTP(parts.hostname, port=parts.port, timeout=config.WEB_PAGE_TIMEOUT_SECONDS)
         connection.resolved_ip = ip
         try:
             path = urlunsplit(("", "", parts.path or "/", parts.query, ""))

@@ -46,17 +46,17 @@ class BM25Retriever:
         Executes Okapi BM25 search over body zone.
         """
         q_tokens = tokenize(query, use_stopwords=use_stopwords, use_stemmer=use_stemmer)
-        if not q_tokens or self.index.N == 0:
-            return []
+        return self.search_weighted(dict.fromkeys(q_tokens, 1.0), top_k)
 
-        q_tf_map = defaultdict(int)
-        for tok in q_tokens:
-            q_tf_map[tok] += 1
+    def search_weighted(self, weights: Dict[str, float], top_k: int = 5) -> List[Dict[str, Any]]:
+        """Score indexed terms with BM25, scaling each contribution by its query weight."""
+        if not weights or self.index.N == 0:
+            return []
 
         scores: Dict[str, float] = defaultdict(float)
         matched_terms_map: Dict[str, List[str]] = defaultdict(list)
 
-        for term in q_tf_map:
+        for term, weight in weights.items():
             df = self.body_zone.df.get(term, 0)
             if df == 0:
                 continue
@@ -73,7 +73,7 @@ class BM25Retriever:
                 denom = d_tf + self.k1 * (1.0 - self.b + self.b * (doc_len / self.avg_doc_len))
                 term_score = idf * ((d_tf * (self.k1 + 1.0)) / denom)
                 
-                scores[chunk_id] += term_score
+                scores[chunk_id] += weight * term_score
                 matched_terms_map[chunk_id].append(term)
 
         # Min-heap top-K

@@ -1,6 +1,6 @@
 # Claim verification
 
-Public main searches automatically load web evidence on the answer page. Its bar
+On a public answer page, choose **Search the web** for additional evidence. Its bar
 uses green for supported, red for contradicted, grey for unresolved. Click it to
 view the evidence for that response. The homepage's separate verification input
 and global counter have been removed. Manual claim/URL verification and retained
@@ -72,11 +72,12 @@ is rendered through text nodes, never inserted as executable HTML.
 
 ## API
 
-### Automatic main-search evidence
+### Optional main-search evidence
 
-Every public main-search answer (including an abstention from the local corpus)
-starts a separate web-evidence request on the answer page. The existing answer is
-displayed first and remains usable if web search fails. The companion searches
+The answer page offers web search for public questions, including when the local
+corpus has insufficient evidence. Selecting **Search the web** starts the evidence
+request. The age-group badge separately looks up the classified topic in the
+background as soon as an eligible answer appears. The main answer remains usable throughout either lookup. The companion searches
 up to ten configured-engine results, reads the available pages once, and generates
 up to three brief factual response statements. A statement is shown only when at
 least one of its supplied quotations exists in a retrieved excerpt. In the same
@@ -90,8 +91,7 @@ The answer-page bar summarizes these **web response statements**, not the databa
 answer or the question itself. Click it for evidence, sources and per-claim reasons.
 Reports and actual checked statements contribute to private stored history and
 aggregate backend totals. If no statement can be checked, the attempt is saved but no fake claim is
-added to the totals. A failed web check can be retried. Feedback/rerendering reuses
-the same in-page request instead of issuing another automatic check.
+added to the totals. A failed web check can be retried. Refining the same public question preserves its in-page web result.
 
 Generation selects server-assigned passage IDs rather than copying quotations;
 IDs resolve only to text actually read from a source. Models may wrap complete JSON
@@ -121,7 +121,7 @@ backend after code updates to use the new request format and diagnostic messages
 
 Only the original public question is submitted; retrieved database passages,
 profiles and uploaded document text are excluded. Document-based, self-harm,
-emergency and out-of-scope answers do not receive an automatic web-check token.
+emergency and out-of-scope answers do not receive a web-check token.
 The companion endpoint requires a browser-bound signed token issued by `/api/ask`,
 valid for ten minutes; a server restart invalidates existing tokens. Models and
 external pages can still misinterpret evidence, so the response exposes quotations

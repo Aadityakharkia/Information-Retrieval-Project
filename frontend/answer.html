@@ -132,10 +132,16 @@
         </div>
       </div>
 
-      <!-- Automatic companion response from independently retrieved web pages -->
+      <!-- Optional search for additional public sources -->
       <section id="webEvidenceCard" class="answer-hero-header web-evidence-card" aria-labelledby="webEvidenceHeading" aria-busy="false" hidden>
-        <div class="summary-head"><h2 id="webEvidenceHeading">Web evidence response</h2><button id="webEvidenceRetry" class="btn-pill btn-outline btn-small" type="button" hidden>Retry web check</button></div>
-        <p class="claim-hint">An independent answer from web sources with cited evidence. The bar applies to the web statements below.</p>
+        <div class="summary-head">
+          <h2 id="webEvidenceHeading">More about this question</h2>
+          <div class="permission-actions">
+            <button id="webEvidenceSearch" class="btn-pill btn-outline btn-small" type="button">Search the web</button>
+            <button id="webEvidenceDismiss" class="btn-pill btn-white btn-small" type="button">No thanks</button>
+          </div>
+        </div>
+        <p class="claim-hint">Send this question to web search to find additional sources and check what they say.</p>
         <p id="webEvidenceMessage" class="claim-message" role="status" aria-live="polite"></p>
         <div id="webEvidenceContent"></div>
       </section>
@@ -258,11 +264,11 @@
               <p class="text-subtitle" style="font-size:0.9rem;">q<sub>m</sub> = &alpha;&middot;q<sub>0</sub> + &beta;&middot;&mu;(D<sub>r</sub>) &minus; &gamma;&middot;&mu;(D<sub>nr</sub>) &nbsp;(&alpha;=1, &beta;=0.75, &gamma;=0.15). Mark pages above with <em>More like this</em> / <em>Not relevant</em>, then <em>Refine results</em>.</p>
             </div>
             <div class="feedback-actions">
-              <button type="button" class="btn-pill btn-outline" id="btnPseudo"><i class="fa-solid fa-robot" aria-hidden="true"></i>&nbsp; Auto-refine (pseudo feedback)</button>
-              <p class="private-meta">Treats the top 3 pages as relevant, only when the first search was confident.</p>
+              <button type="button" class="btn-pill btn-outline" id="btnPseudo" disabled><i class="fa-solid fa-robot" aria-hidden="true"></i>&nbsp; Auto-refine (pseudo feedback)</button>
+              <p class="private-meta">Refines the search using up to three passages that closely match your question.</p>
             </div>
           </div>
-          <p id="inspectorFeedback" class="feedback-result"></p>
+          <p id="inspectorFeedback" class="feedback-result" role="status"></p>
         </div>
       </section>
     </section>

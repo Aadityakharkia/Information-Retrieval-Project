@@ -110,8 +110,7 @@ ROCCHIO_GAMMA = 0.15
 ROCCHIO_MAX_NEW_TERMS = 10      # new words added to the sparse query
 ROCCHIO_MIN_NEW_TERM_DF = 5     # a new word must occur in at least this many passages (drops "rith" from "ah-RITH-me-ahs")
 ROCCHIO_MAX_MARKS = 10          # explicit feedback: passages a user can mark per search
-# Pseudo-relevance feedback (no clicks): assume the top ROCCHIO_PRF_DOCS results are relevant, but only
-# when the first search was confident (best dense cosine >= ROCCHIO_PRF_MIN_DENSE), to avoid query drift.
+# Pseudo feedback uses up to ROCCHIO_PRF_DOCS initial passages that meet the cosine and query coverage thresholds.
 # Off: on held-out questions nDCG@10 moved 0.330 -> 0.337 (p = 0.51, not significant), English got slightly
 # worse and 2 more English questions got "I don't know" (eval/model_comparison/rocchio_results.json).
 PRF_DEFAULT = False

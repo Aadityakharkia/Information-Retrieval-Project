@@ -1,0 +1,293 @@
+% Self-contained source: upload as the main document in Overleaf.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[top=20mm,bottom=21mm,left=23mm,right=23mm]{geometry}
+\usepackage{booktabs,xcolor,url}
+\usepackage[colorlinks=true,urlcolor=teal]{hyperref}
+\definecolor{ink}{HTML}{143A45}
+\definecolor{accent}{HTML}{08726C}
+\hypersetup{pdftitle={HealthNest: Multilingual health information retrieval and BEIR evaluation},pdfauthor={Preksha Chavan, Aaditya Kharkia, Aditya Chauhan}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{1em}
+\raggedbottom
+\newcommand{\heading}[1]{\section*{\color{ink}#1}}
+\newcommand{\subhead}[1]{\par\medskip{\large\bfseries\color{ink}#1}\par\nobreak}
+\newcommand{\lead}[1]{\textbf{\color{ink}#1}}
+\newcommand{\sourcepath}[1]{{\small\path{#1}}}
+\begin{document}
+{\small\bfseries\color{accent} HEALTHNEST \quad / \quad INFORMATION RETRIEVAL PROJECT REPORT}
+\par{\color{accent}\rule{\linewidth}{0.8pt}}\par
+{\LARGE\bfseries\color{ink} Multilingual health information retrieval\\[4pt]and BEIR evaluation\par}
+\medskip
+Preksha Chavan, Aaditya Kharkia and Aditya Chauhan\\
+{\small Department of Computer Science and Engineering, Shiv Nadar University\\30 November 2026}
+\subhead{Abstract}
+HealthNest retrieves English-language health passages for questions written in English, Roman-script Hindi (Hinglish) and Devanagari Hindi. We examine which of five retrieval methods places useful passages near the top. Using BEIR 2.2.0 to score 120 queries over 70,154 passages, hybrid fusion of TF-IDF and multilingual MiniLM achieved the highest overall nDCG@10 (0.49147). Dense retrieval ranked first in English, TF-IDF in Hinglish, and Hybrid in Hindi. The results measure agreement with graded, title-derived relevance judgments. Whether a generated answer accurately explains a passage requires a separate evaluation.
+
+\subhead{From question to cited answer}
+\lead{Retrieval.} Three CSV inputs, including MedQuAD and curated HealthNest questions, supply the corpus. The loader removes empty rows and duplicate questions. HealthNest divides answers into sentence windows with a target maximum of 80 words and one sentence of overlap. It indexes titles and bodies separately and stores a normalized embedding for each passage. A lexicon and cross-lingual fallback map query terms into English. For example, the Hinglish phrase \emph{pet dard} maps to stomach ache and abdominal pain. Users can inspect source rankings and matched terms, see predicted topics and question types, and explore clusters of retrieved passages.
+
+\lead{Ranking and generation.} The answer path can re-rank candidates using PageRank and HITS over a graph of 4,774 topics and 36,791 mention links. Users may mark passages or invoke Auto-refine. The pipeline checks retrieval strength and query-concept coverage before generation. The generator cites numbered passages, and a sentence checker tests support against the cited text. Insufficient evidence can trigger abstention and an offer to search Wikipedia with permission.
+
+\lead{Personal and web sources.} Uploaded prescriptions and lab reports are parsed locally and stored per browser. A configuration setting controls whether matching document lines can go to a hosted model. On eligible public answers, the age-group badge searches for sourced prevalence evidence using the classified topic. A separate \emph{Search the web} action sends the question to SearXNG for additional evidence. Web statements link back to source passages. The benchmark ends at corpus retrieval, before these answer-page operations.
+
+\newpage
+\heading{Benchmark design}
+\lead{Collection and unit of analysis.} BEIR (Benchmarking Information Retrieval) provides a common format and scorer for ranked search results. The project exports its health corpus and judgments in this format. Forty underlying health needs each have three query formulations, giving 40 queries per language and 120 overall. Language variants share their need's judgments. Zero queries were identical to an indexed title after case and whitespace normalization. The 20 off-topic questions in the project's separate evaluation are excluded here.
+
+\lead{Relevance judgments.} Grade 2 identifies a title matching both the condition and intent, such as a question about symptoms. Grade 1 identifies a title matching the condition with another intent. Every passage under a judged title inherits its grade. Two passages under the same title can therefore receive equal credit when only one answers the question. Unjudged passages receive no credit. For example, the English query \emph{how can I tell if my blood sugar is too high} and its two language variants share the diabetes-symptoms judgments. The symptoms title receives grade 2 and the diabetes-prevention title receives grade 1.
+
+\subhead{The five retrieval runs}
+\begin{description}
+\item[TF-IDF.] SMART lnc.ltc cosine scoring with term-at-a-time accumulation. Title similarity contributes 60\% and body similarity contributes 40\%.
+\item[BM25.] Okapi BM25 scores terms in the passage body, with $k_1=1.2$ for term-frequency saturation and $b=0.75$ for length normalization.
+\item[Dense.] The \sourcepath{paraphrase-multilingual-MiniLM-L12-v2} encoder embeds the query and each passage's title plus text. A dot product between unit vectors gives cosine similarity.
+\item[Hybrid.] Reciprocal rank fusion (RRF) combines TF-IDF and Dense. A passage at rank $r$ in a branch contributes $1/(60+r)$ to its combined score. A missing branch contributes zero.
+\item[Lexical RRF.] The same fusion rule combines TF-IDF and BM25. Both fusion runs use 20 candidates per branch to return up to ten passages.
+\end{description}
+\subhead{Scoring and scope}
+The adapter calls \texttt{HealthNestPipeline.search} and preserves the application's rank order with strictly descending ordinal scores. BEIR scores at $k=1,3,5,10$ using \texttt{pytrec-eval-terrier} 0.5.11 and BEIR's custom MRR evaluator. Empty result lists contribute zero to every metric. Each query carries equal weight in the overall average. The scored path excludes link re-ranking, patient profiles, feedback, web search and answer generation.
+
+\lead{What the metrics count.} nDCG discounts relevance gains at lower ranks and normalizes by the ideal graded ordering. Precision is the share of the first $k$ positions occupied by positive-grade passages. Recall is the fraction of all positive-grade passages retrieved by $k$. MAP averages precision at relevant ranks up to $k$ under the evaluator's normalization. MRR averages the reciprocal rank of the first positive-grade passage, assigning zero when none appears within $k$.
+
+\newpage
+\heading{Retrieval quality and response time}
+\lead{Table 1.} Overall means at rank 10 across 120 queries. Bold marks the largest value in each column. Higher values indicate better rankings.
+\par\noindent{\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Retriever & nDCG & MAP & Recall & Precision & MRR \\
+\midrule
+Hybrid & \textbf{0.49147} & \textbf{0.19209} & \textbf{0.20726} & \textbf{0.54167} & \textbf{0.69825} \\
+Dense & 0.48332 & 0.16689 & 0.19113 & 0.51000 & 0.69767 \\
+TF-IDF & 0.42383 & 0.19129 & 0.19827 & 0.51083 & 0.62250 \\
+Lexical RRF & 0.38331 & 0.13282 & 0.15319 & 0.45166 & 0.67926 \\
+BM25 & 0.27048 & 0.08000 & 0.10272 & 0.31666 & 0.59150 \\
+\bottomrule
+\end{tabular*}\par}
+Hybrid led all five metrics at rank 10. Its nDCG gain over Dense was 0.00815. Its MAP gain over TF-IDF was just 0.00080. The saved summary reports point estimates without uncertainty intervals, so these margins do not establish a statistically reliable advantage. Hybrid P@10 corresponds to 5.42 judged-relevant passages per ten positions on average. Its recall denominator includes every passage inheriting a positive grade from a title.
+
+\lead{Table 2.} nDCG@10 by query language. Bold marks the best retriever for each language.
+\par\noindent{\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Retriever & English & Hinglish & Hindi \\
+\midrule
+Hybrid & 0.36039 & 0.53092 & \textbf{0.58309} \\
+Dense & \textbf{0.44122} & 0.43835 & 0.57040 \\
+TF-IDF & 0.25113 & \textbf{0.53670} & 0.48365 \\
+Lexical RRF & 0.28120 & 0.44672 & 0.42203 \\
+BM25 & 0.25116 & 0.29222 & 0.26805 \\
+\bottomrule
+\end{tabular*}\par}
+Dense led Hybrid by 0.08083 in English. TF-IDF led Hybrid by 0.00578 in Hinglish. Hybrid led Dense by 0.01269 in Hindi. The overall ordering therefore depends on which languages the workload contains.
+
+\lead{Table 3.} Observed retrieval times in milliseconds per query. Empty lists count queries returning zero passages, before relevance assessment.
+\par\noindent{\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Retriever & Mean (ms) & Median (ms) & Maximum (ms) & Empty lists / 120 \\
+\midrule
+Hybrid & 38.475 & 18.215 & 262.239 & 0 \\
+Dense & 9.789 & 9.394 & 30.571 & 0 \\
+TF-IDF & 37.847 & 16.444 & 257.366 & 5 \\
+Lexical RRF & 146.195 & 124.768 & 349.754 & 5 \\
+BM25 & 120.958 & 114.792 & 412.490 & 5 \\
+\bottomrule
+\end{tabular*}\par}
+Dense recorded the lowest median time (9.394 ms), followed by TF-IDF (16.444 ms) and Hybrid (18.215 ms). These timings include query processing on an initialized pipeline and may include first-use costs. End-to-end answer latency also depends on generation, verification and optional external services.
+
+\newpage
+\heading{Other project experiments}
+The original 27-query self-retrieval check used corpus questions and a single gold question ID. TF-IDF, Dense and Hybrid scored 1.0000 at P@1, and BM25 scored 0.8519. Matching a known title is easier than retrieving evidence for a new wording. These scores are archived in \sourcepath{eval/results/eval_summary.json}.
+
+Later multilingual experiments used a custom exponential-gain nDCG and counted distinct relevant titles for recall. The BEIR tables use the evaluator's gain convention and count relevant passages. Differences in metrics and retrieval paths prevent treating the two sets of scores as a time series.
+
+\lead{Table 4.} Earlier encoder and ranking comparison. Means over English, Hinglish and Hindi, all at rank 10.
+\par\noindent{\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+System & Precision & Recall & F1 & MRR & nDCG \\
+\midrule
+TF-IDF & 0.2575 & 0.1422 & 0.1576 & 0.3410 & 0.1901 \\
+BM25 & 0.1867 & 0.1840 & 0.1472 & 0.3709 & 0.1310 \\
+Multilingual MiniLM & 0.3483 & 0.2359 & 0.2286 & 0.4982 & 0.3076 \\
+Hybrid RRF & 0.3600 & 0.2287 & 0.2333 & 0.4907 & 0.3022 \\
+Hybrid + PageRank/HITS & 0.3783 & 0.2378 & 0.2378 & 0.5053 & 0.3133 \\
+English MiniLM-L6 & 0.3075 & 0.2033 & 0.1963 & 0.4287 & 0.2836 \\
+MedCPT & 0.2983 & 0.2044 & 0.1957 & 0.3742 & 0.2165 \\
+BGE-M3 dense + sparse & 0.4033 & 0.2599 & 0.2539 & 0.6382 & 0.3836 \\
+\bottomrule
+\end{tabular*}\par}
+BGE-M3 achieved 0.3836 custom nDCG@10 in this experiment. Table 1 compares the five retrieval options available in the application.
+
+\subhead{Link analysis and relevance feedback}
+On the link-analysis test split, adding PageRank and HITS raised custom nDCG@10 from 0.3161 to 0.3300 ($p=0.1094$). In a separate experiment, simulated explicit Rocchio feedback raised residual nDCG@10 from 0.2743 to 0.3654 across 119 query variants ($p<0.001$). The simulation used relevance labels as user marks and scored previously unseen passages.
+
+The earlier pseudo-feedback rule changed mean nDCG@10 from 0.3299 to 0.3369 ($p=0.5092$). The current Auto-refine rule checks each candidate's semantic similarity and coverage of the original query before selecting up to three passages. In a functional check with \emph{i have fever and stomach pain}, Hybrid used three feedback passages and returned five sources. This confirms execution for that query. The saved experiments contain no aggregate effectiveness score for the revised rule.
+
+\subhead{Answering, abstaining and scope}
+In the historical end-to-end decision test, the system answered 57 of 120 answerable queries and refused all 20 off-topic queries. Answer recall was 39/40 in English, 15/40 in Hinglish and 3/40 in Hindi. Overall accuracy was 0.5500 and F1 was 0.6441. A separate scope-only check admitted 119/120 health queries and rejected 20/20 off-topic queries. Some Hindi and Hinglish terms were added after inspecting errors, making the scope estimate optimistic. Passing the scope check allows a question to proceed to further evidence checks.
+
+\newpage
+\heading{Interpretation and reproducibility}
+\subhead{Scope of the conclusions}
+Hybrid produced the strongest average rank-10 scores on the balanced language mix. Dense and Hybrid both returned passages for all 120 queries. Dense recorded the lower median latency. English-only results favor Dense. The scores support different retrieval choices for different query mixes and response-time requirements.
+
+The collection contains 40 distinct needs. Counting translations as 120 independent health needs would overstate its breadth. The queries were AI-assisted. Title-derived grades reward some passages that lack an answer and may miss useful passages under other titles. Passage-level human judgments and paired analysis by underlying need would provide a stronger basis for comparing small score differences.
+
+This run applies BEIR software to HealthNest data. External collections from the original BEIR benchmark have different corpora, queries and judgments. Answer faithfulness, clinical safety, web-source quality and personalized retrieval each require their own outcomes and evidence.
+
+\subhead{Reproducing the saved experiment}
+The recorded run completed on 30 November 2026 at 00:11 IST (29 November, 18:41 UTC). From the repository root, the following targets install the pinned evaluator and rebuild the benchmark. Offline collection requires the multilingual model weights to be cached.
+\begin{verbatim}
+make benchmark-install
+HF_HUB_OFFLINE=1 make benchmark
+\end{verbatim}
+To collect rankings and score them separately, use \texttt{make benchmark-collect} and then \texttt{make benchmark-evaluate} with the same cutoffs. The adapter validates query IDs, corpus IDs, retrieval depth and dataset fingerprints. The summary records SHA-256 fingerprints for corpus, queries and judgments.
+
+\lead{Primary evidence in the repository}\\
+\sourcepath{eval/results/beir_summary.json} --- BEIR scores, versions and timings.\\
+\sourcepath{eval/beir_benchmark.py} --- export, retrieval adapter and metric calls.\\
+\sourcepath{eval/model_comparison/queries.json} --- multilingual needs and title grades.\\
+\sourcepath{eval/model_comparison/report_metrics.json} --- earlier retrieval and abstention.\\
+\sourcepath{link_results.json} and \sourcepath{rocchio_results.json} in the same directory --- link analysis and relevance feedback.\\
+\sourcepath{eval/scope/results.json} --- scope test and post-inspection caveat.
+
+\lead{Framework reference.} N. Thakur, N. Reimers, A. R\"uckl\'e, A. Srivastava and I. Gurevych, \emph{BEIR: A Heterogenous Benchmark for Zero-shot Evaluation of Information Retrieval Models}, NeurIPS Datasets and Benchmarks, 2021. \href{https://arxiv.org/abs/2104.08663}{Paper} \enspace$\cdot$\enspace \href{https://github.com/beir-cellar/beir}{Official implementation}.
+
+\newpage\heading{Appendix A. Complete BEIR scores}
+{\small Each row gives one retrieval method at one cutoff. Values retain the five-decimal precision of the saved summary.}\par
+\lead{Overall (120 queries)}
+\par\noindent{\footnotesize
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+Retriever & $k$ & nDCG & MAP & Recall & Precision & MRR \\
+\midrule
+Hybrid & 1 & 0.53750 & 0.03273 & 0.03273 & 0.64167 & 0.64167 \\
+ & 3 & 0.50801 & 0.09303 & 0.09386 & 0.61389 & 0.66944 \\
+ & 5 & 0.49560 & 0.13016 & 0.13374 & 0.58667 & 0.68944 \\
+ & 10 & 0.49147 & 0.19209 & 0.20726 & 0.54167 & 0.69825 \\
+\addlinespace[1pt]
+Dense & 1 & 0.52917 & 0.03036 & 0.03036 & 0.63333 & 0.63333 \\
+ & 3 & 0.50124 & 0.07465 & 0.07776 & 0.57500 & 0.68472 \\
+ & 5 & 0.49030 & 0.11266 & 0.12482 & 0.55500 & 0.69056 \\
+ & 10 & 0.48332 & 0.16689 & 0.19113 & 0.51000 & 0.69767 \\
+\addlinespace[1pt]
+TF-IDF & 1 & 0.45416 & 0.03226 & 0.03226 & 0.60000 & 0.60000 \\
+ & 3 & 0.41050 & 0.09086 & 0.09113 & 0.55833 & 0.61250 \\
+ & 5 & 0.40980 & 0.13358 & 0.13617 & 0.55500 & 0.62167 \\
+ & 10 & 0.42383 & 0.19129 & 0.19827 & 0.51083 & 0.62250 \\
+\addlinespace[1pt]
+Lexical RRF & 1 & 0.46667 & 0.03432 & 0.03432 & 0.60000 & 0.60000 \\
+ & 3 & 0.43420 & 0.07653 & 0.07921 & 0.56666 & 0.66528 \\
+ & 5 & 0.40016 & 0.09953 & 0.10685 & 0.51166 & 0.67111 \\
+ & 10 & 0.38331 & 0.13282 & 0.15319 & 0.45166 & 0.67926 \\
+\addlinespace[1pt]
+BM25 & 1 & 0.37916 & 0.02729 & 0.02729 & 0.50000 & 0.50000 \\
+ & 3 & 0.30751 & 0.05532 & 0.05710 & 0.41666 & 0.55833 \\
+ & 5 & 0.28339 & 0.06399 & 0.07272 & 0.37000 & 0.58250 \\
+ & 10 & 0.27048 & 0.08000 & 0.10272 & 0.31666 & 0.59150 \\
+\bottomrule
+\end{tabular*}\par}
+\lead{English (40 queries)}
+\par\noindent{\footnotesize
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+Retriever & $k$ & nDCG & MAP & Recall & Precision & MRR \\
+\midrule
+Hybrid & 1 & 0.36250 & 0.02205 & 0.02205 & 0.42500 & 0.42500 \\
+ & 3 & 0.35995 & 0.06068 & 0.06182 & 0.42500 & 0.47500 \\
+ & 5 & 0.36153 & 0.08536 & 0.08888 & 0.43000 & 0.51250 \\
+ & 10 & 0.36039 & 0.12566 & 0.14560 & 0.41500 & 0.52819 \\
+\addlinespace[1pt]
+Dense & 1 & 0.53750 & 0.01964 & 0.01964 & 0.60000 & 0.60000 \\
+ & 3 & 0.46781 & 0.05584 & 0.05982 & 0.51667 & 0.64167 \\
+ & 5 & 0.45486 & 0.08495 & 0.10068 & 0.50500 & 0.65292 \\
+ & 10 & 0.44122 & 0.13264 & 0.16166 & 0.47500 & 0.66593 \\
+\addlinespace[1pt]
+TF-IDF & 1 & 0.32500 & 0.02200 & 0.02200 & 0.42500 & 0.42500 \\
+ & 3 & 0.27384 & 0.05564 & 0.05580 & 0.36667 & 0.43750 \\
+ & 5 & 0.25368 & 0.07615 & 0.07764 & 0.33500 & 0.43750 \\
+ & 10 & 0.25113 & 0.10825 & 0.11528 & 0.30250 & 0.43750 \\
+\addlinespace[1pt]
+Lexical RRF & 1 & 0.31250 & 0.02776 & 0.02776 & 0.42500 & 0.42500 \\
+ & 3 & 0.32594 & 0.06060 & 0.06701 & 0.45000 & 0.53750 \\
+ & 5 & 0.29725 & 0.07764 & 0.08845 & 0.39500 & 0.55500 \\
+ & 10 & 0.28120 & 0.09424 & 0.11681 & 0.33750 & 0.57444 \\
+\addlinespace[1pt]
+BM25 & 1 & 0.41250 & 0.03332 & 0.03332 & 0.57500 & 0.57500 \\
+ & 3 & 0.29618 & 0.04841 & 0.05137 & 0.40000 & 0.64583 \\
+ & 5 & 0.26325 & 0.05463 & 0.06080 & 0.34500 & 0.65833 \\
+ & 10 & 0.25116 & 0.06695 & 0.08604 & 0.29250 & 0.66333 \\
+\bottomrule
+\end{tabular*}\par}
+\newpage\heading{Appendix A. Complete BEIR scores (continued)}
+{\small Each row gives one retrieval method at one cutoff. Values retain the five-decimal precision of the saved summary.}\par
+\lead{Hinglish (40 queries)}
+\par\noindent{\footnotesize
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+Retriever & $k$ & nDCG & MAP & Recall & Precision & MRR \\
+\midrule
+Hybrid & 1 & 0.60000 & 0.03806 & 0.03806 & 0.75000 & 0.75000 \\
+ & 3 & 0.56950 & 0.10688 & 0.10777 & 0.71667 & 0.77083 \\
+ & 5 & 0.54445 & 0.15071 & 0.15363 & 0.66500 & 0.77083 \\
+ & 10 & 0.53092 & 0.22021 & 0.23067 & 0.59750 & 0.77440 \\
+\addlinespace[1pt]
+Dense & 1 & 0.48750 & 0.03602 & 0.03602 & 0.65000 & 0.65000 \\
+ & 3 & 0.45055 & 0.08080 & 0.08333 & 0.55833 & 0.67500 \\
+ & 5 & 0.43777 & 0.12267 & 0.13409 & 0.53000 & 0.67500 \\
+ & 10 & 0.43835 & 0.17582 & 0.19485 & 0.48750 & 0.68333 \\
+\addlinespace[1pt]
+TF-IDF & 1 & 0.56250 & 0.03789 & 0.03789 & 0.72500 & 0.72500 \\
+ & 3 & 0.52065 & 0.11291 & 0.11304 & 0.70000 & 0.73333 \\
+ & 5 & 0.51677 & 0.16540 & 0.16682 & 0.69500 & 0.74458 \\
+ & 10 & 0.53670 & 0.23864 & 0.24255 & 0.64250 & 0.74458 \\
+\addlinespace[1pt]
+Lexical RRF & 1 & 0.56250 & 0.03777 & 0.03777 & 0.70000 & 0.70000 \\
+ & 3 & 0.50775 & 0.08703 & 0.08784 & 0.64166 & 0.74167 \\
+ & 5 & 0.46371 & 0.11323 & 0.11860 & 0.58000 & 0.74167 \\
+ & 10 & 0.44672 & 0.15561 & 0.17460 & 0.52250 & 0.74416 \\
+\addlinespace[1pt]
+BM25 & 1 & 0.38750 & 0.02414 & 0.02414 & 0.47500 & 0.47500 \\
+ & 3 & 0.32500 & 0.06217 & 0.06289 & 0.43333 & 0.51667 \\
+ & 5 & 0.30767 & 0.07269 & 0.08452 & 0.39500 & 0.55292 \\
+ & 10 & 0.29222 & 0.08948 & 0.11447 & 0.33750 & 0.56236 \\
+\bottomrule
+\end{tabular*}\par}
+\lead{Hindi (40 queries)}
+\par\noindent{\footnotesize
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+Retriever & $k$ & nDCG & MAP & Recall & Precision & MRR \\
+\midrule
+Hybrid & 1 & 0.65000 & 0.03808 & 0.03808 & 0.75000 & 0.75000 \\
+ & 3 & 0.59460 & 0.11154 & 0.11199 & 0.70000 & 0.76250 \\
+ & 5 & 0.58081 & 0.15440 & 0.15871 & 0.66500 & 0.78500 \\
+ & 10 & 0.58309 & 0.23041 & 0.24551 & 0.61250 & 0.79214 \\
+\addlinespace[1pt]
+Dense & 1 & 0.56250 & 0.03542 & 0.03542 & 0.65000 & 0.65000 \\
+ & 3 & 0.58537 & 0.08731 & 0.09012 & 0.65000 & 0.73750 \\
+ & 5 & 0.57828 & 0.13036 & 0.13968 & 0.63000 & 0.74375 \\
+ & 10 & 0.57040 & 0.19221 & 0.21687 & 0.56750 & 0.74375 \\
+\addlinespace[1pt]
+TF-IDF & 1 & 0.47500 & 0.03689 & 0.03689 & 0.65000 & 0.65000 \\
+ & 3 & 0.43700 & 0.10403 & 0.10455 & 0.60833 & 0.66666 \\
+ & 5 & 0.45897 & 0.15919 & 0.16406 & 0.63500 & 0.68292 \\
+ & 10 & 0.48365 & 0.22698 & 0.23700 & 0.58750 & 0.68542 \\
+\addlinespace[1pt]
+Lexical RRF & 1 & 0.52500 & 0.03742 & 0.03742 & 0.67500 & 0.67500 \\
+ & 3 & 0.46890 & 0.08196 & 0.08277 & 0.60833 & 0.71667 \\
+ & 5 & 0.43951 & 0.10771 & 0.11350 & 0.56000 & 0.71667 \\
+ & 10 & 0.42203 & 0.14862 & 0.16816 & 0.49500 & 0.71917 \\
+\addlinespace[1pt]
+BM25 & 1 & 0.33750 & 0.02441 & 0.02441 & 0.45000 & 0.45000 \\
+ & 3 & 0.30135 & 0.05540 & 0.05704 & 0.41667 & 0.51250 \\
+ & 5 & 0.27926 & 0.06466 & 0.07284 & 0.37000 & 0.53625 \\
+ & 10 & 0.26805 & 0.08358 & 0.10766 & 0.32000 & 0.54881 \\
+\bottomrule
+\end{tabular*}\par}
+\end{document}

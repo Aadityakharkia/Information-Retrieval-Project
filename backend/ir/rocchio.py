@@ -12,8 +12,7 @@ Rocchio relevance feedback for HealthNest, in both vector spaces the system uses
 
 Two ways feedback reaches here (see HealthNestPipeline._retrieve):
   * explicit - the patient marks sources "More like this" / "Not relevant";
-  * pseudo   - the top ROCCHIO_PRF_DOCS results of the first search are assumed relevant
-               (only when that search was confident, to avoid query drift).
+  * pseudo   - up to ROCCHIO_PRF_DOCS initial passages selected by similarity and query concept coverage.
 
 Lecture Concepts: Relevance Feedback, Rocchio Algorithm, Pseudo-Relevance Feedback, Query Expansion
 (Manning, Raghavan & Schuetze, Introduction to Information Retrieval, ch. 9).

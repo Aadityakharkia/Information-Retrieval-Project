@@ -96,18 +96,14 @@ This implementation does not claim improved retrieval quality without a new benc
 
 ### Web claim checks and age-group evidence
 
-Public main searches also load a separate **Web evidence response** on the answer
-page, with citations and the same claim bar for its answer statements. It runs
-after the main answer is ready, reuses the existing verification rules, and saves
-its checks to private report history. The homepage contains only the main search;
-the separate verification search and aggregate counter are removed. Document-based and safety responses skip
-this automatic web check; unavailable evidence does not interrupt the main answer.
-Run `make claim-search` in a separate terminal to install/start official SearXNG
-with Google, Yahoo, Mojeek, Brave, DuckDuckGo and JSON enabled. Restart HealthNest after backend changes. Full setup,
-limitations and privacy details are in [docs/CLAIM_VERIFICATION.md](docs/CLAIM_VERIFICATION.md).
+After a public answer or abstention, choose **Search the web** to send the question
+to SearXNG and see additional sources. Completed checks are saved to private
+report history. Document-based and safety responses skip the offer.
+Run `make claim-search` in a separate terminal to start the local search service.
+Full setup, limitations and privacy details are in [docs/CLAIM_VERIFICATION.md](docs/CLAIM_VERIFICATION.md).
 
-The answer page can independently look up the most affected age group from public
-health sources via SearXNG. Only a clear quoted prevalence/incidence comparison is
+The age-group badge automatically looks up the classified condition in public
+health sources while the main answer is displayed. Only a clear quoted prevalence/incidence comparison is
 shown, with a source link and population context on hover. Only the classified topic
 label is searched, never the question, profile, or patient document text. The badge
 remains unavailable when evidence, search, or the model is unavailable; it is not a
@@ -173,7 +169,7 @@ overview when no model is reachable (offline generator).
 - **Link analysis**: topics link to the topics their text mentions (4,774 topics, 36,791 links). PageRank is global; HITS runs on a query-specific base set. On held-out questions nDCG@10 went from 0.316 to 0.330 (p = 0.11, not significant); see `eval/model_comparison/link_results.json`.
 - **Spelling correction**: unknown words in English questions are replaced by the closest corpus word (character-bigram k-gram index + Damerau-Levenshtein distance, first letter kept), shown as "Showing results for ...". Hinglish/Hindi questions and words from the patient's own documents (medicine brands) are never changed. Wikipedia searches fall back to Wikipedia's own suggestion.
 - **Type-ahead suggestions**: every typed word must start a word of the suggestion (sorted-vocabulary prefix search, intersection of postings), so sentences like "what is dia" or "back pa" work in a few milliseconds; ranked by match quality and topic PageRank; keyboard navigation.
-- **Rocchio relevance feedback**: "More like this / Not relevant" on each source re-runs the search with `q' = q + 0.75·mean(relevant) − 0.15·mean(not relevant)`, in both the TF-IDF and the dense space; passages marked not relevant are hidden. Simulated on the evaluation questions (residual collection) it raised nDCG@10 from 0.274 to 0.365 (p < 0.001, all three languages). Automatic pseudo-relevance feedback is implemented but **off**: +0.007, not significant, and it caused 2 extra "I don't know" answers in English. See `eval/model_comparison/rocchio_results.json`.
+- **Rocchio relevance feedback**: "More like this / Not relevant" on each source re-runs the search with `q' = q + 0.75·mean(relevant) − 0.15·mean(not relevant)`, in both the TF-IDF and the dense space; passages marked not relevant are hidden. Simulated on the evaluation questions (residual collection) it raised nDCG@10 from 0.274 to 0.365 (p < 0.001, all three languages). Pseudo feedback is **off by default**. Auto-refine selects up to three initial passages by semantic similarity and coverage of the original query concepts. BM25 uses the resulting query term weights, and Dense uses the refined embedding. The earlier top-three pseudo-feedback benchmark measured a non-significant +0.007 and two extra abstentions in English. See `eval/model_comparison/rocchio_results.json`.
 - **Related topics**: up to three links under each database answer. Topic-sensitive (personalised) PageRank restarts at the topics of the *cited* passages; candidates are ranked by lift over global PageRank, mutual links come first, generic hubs (top 1% in-degree) and crisis topics are excluded, and a dense-similarity check drops loose links. Chosen by inspecting real queries, not by a benchmark.
 
 - **Sparse**: inverted index with positional-free postings, SMART `lnc.ltc` cosine scoring, optional champion lists.

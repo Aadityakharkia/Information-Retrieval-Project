@@ -357,7 +357,25 @@ def test_bad_feedback_is_rejected(client, fb):
 def test_pseudo_feedback_is_off_by_default_and_optional(client):
     assert ask(client, "what are the symptoms of diabetes")["inspector"]["feedback"]["applied"] is False
     body = ask(client, "what are the symptoms of diabetes", pseudo_feedback=True)
-    assert body["inspector"]["feedback"]["mode"] == "pseudo"
+    fb = body["inspector"]["feedback"]
+    assert fb["mode"] == "pseudo" and fb["applied"]
+
+
+@pytest.mark.parametrize("retriever", ["hybrid", "bm25", "dense"])
+def test_pseudo_feedback_keeps_multi_symptom_query_in_view(client, retriever):
+    from backend.rag.abstain import calculate_query_term_coverage
+
+    question = "i have fever and stomach pain"
+    body = ask(client, question, retriever=retriever, pseudo_feedback=True, save_history=False)
+    feedback = body["inspector"]["feedback"]
+    assert feedback["applied"] and 0 < len(feedback["relevant"]) <= config.ROCCHIO_PRF_DOCS
+    groups = app_module.pipeline.hinglish_expander.get_concept_groups(question)
+    seeds = [app_module.pipeline.index.chunks_map[cid] for cid in feedback["relevant"]]
+    assert body["sources"]
+    assert all(calculate_query_term_coverage(question, [row], concept_groups=groups) >= config.ABSTAIN_QUERY_COVERAGE_THRESHOLD
+               for row in seeds + body["sources"])
+    assert bool(feedback["added_terms"]) == (retriever != "dense")
+    assert client.get("/api/history").json["history"] == []
 
 
 # --- spelling correction through the API --------------------------------------------------

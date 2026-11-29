@@ -1352,7 +1352,6 @@ button.btn-pill { font-family: inherit; }
 .web-evidence-details { margin-top: 1.3rem; border-top: 1px solid var(--border-light); padding-top: 1rem; }
 .web-evidence-details > summary { list-style: none; }
 .web-evidence-details > summary::-webkit-details-marker { display: none; }
-#webEvidenceRetry[hidden] { display: none; }
 .source-text { white-space: pre-line; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
     .answer-hero-header { padding: 1.5rem; }

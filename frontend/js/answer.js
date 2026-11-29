@@ -47,11 +47,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   const savedMode = localStorage.getItem("hn_link");
   const linkMode = ["both", "pagerank", "hits", "off"].includes(savedMode) ? savedMode : "both";
   const ageCache = new Map();
+  let ageTopic = null;
   let ageRequest = 0;
 
   // Rocchio feedback marks for the sources on screen: chunk_id -> "relevant" | "non_relevant".
   // Declared before the first answer is drawn, because renderAnswerData() resets it.
   const marks = new Map();
+  const pseudoButton = document.getElementById("btnPseudo");
+  const feedbackMessage = document.getElementById("inspectorFeedback");
+  let displayedAnswer = null;
   // Explore panel state (also declared before the first render)
   let searchedFor = question;
   const tabs = [...document.querySelectorAll(".explore-tab")];
@@ -72,9 +76,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   };
 
   tagRetriever.textContent = `Retriever: ${retriever.toUpperCase()}`;
-
-  const minLoadTime = 1750;
-  const startTime = Date.now();
 
   const skeletonStatusText = document.getElementById("skeletonStatusText");
   const skeletonStatusSub = document.getElementById("skeletonStatusSub");
@@ -102,18 +103,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     const data = await askQuestion(payload);
 
-    const elapsed = Date.now() - startTime;
-    if (elapsed < minLoadTime) {
-      await new Promise((resolve) => setTimeout(resolve, minLoadTime - elapsed));
-    }
-
     renderAnswerData(data);
   } catch (err) {
-    clearTimeout(step2Timer);
-    clearTimeout(step3Timer);
     queryTitle.textContent = "Error Loading Answer";
     sentencesContainer.innerHTML = `<p style="color:#c5221f; font-weight:700;">${escapeHtml(err.message)}</p>`;
   } finally {
+    clearTimeout(step2Timer);
+    clearTimeout(step3Timer);
     // Smooth transition from skeleton to results
     skeletonLoader.classList.add("fade-out");
     setTimeout(() => {
@@ -157,20 +153,27 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function renderAnswerData(data) {
+    displayedAnswer = data;
     renderSummary(data);
     webEvidence.update(data);
     tagStatus.textContent = `Status: ${data.status.toUpperCase()}`;
-    loadAgeGroup(data);
+    updateAgeGroup(data);
     tagMemory.hidden = !data.memory_used;
     tagMemory.textContent = data.local_only ? "Used your documents · stayed on this computer"
       : `Used your documents · sent to ${GENERATOR_LABELS[data.generator] || "the AI model"} to write the answer`;
     renderSpelling(data);
     const fb = (data.inspector && data.inspector.feedback) || {};
-    document.getElementById("tagFeedback").hidden = !(fb.applied && fb.mode === "explicit");
-    document.getElementById("inspectorFeedback").textContent = fb.applied
-      ? `Rocchio feedback (${fb.mode}): ${fb.relevant.length} relevant, ${fb.non_relevant.length} not relevant` +
-        (fb.added_terms && fb.added_terms.length ? `; words added to the search: ${fb.added_terms.join(", ")}` : "")
-      : "";
+    const feedbackTag = document.getElementById("tagFeedback");
+    feedbackTag.hidden = !fb.applied;
+    feedbackTag.textContent = fb.mode === "pseudo" ? "Auto-refined" : "Refined with your feedback";
+    const canRefine = ["answered", "abstained"].includes(data.status) && !data.memory_used
+      && data.sources?.some(source => source.origin === "database") && !data.wikipedia_query;
+    pseudoButton.disabled = !canRefine || (fb.applied && fb.mode === "pseudo");
+    feedbackMessage.textContent = fb.applied
+      ? (fb.mode === "pseudo" ? `Auto-refined using ${fb.relevant.length} matching ${fb.relevant.length === 1 ? "passage" : "passages"}.` :
+        `Used your feedback on ${fb.relevant.length} relevant and ${fb.non_relevant.length} non-relevant passages.`) +
+        (fb.added_terms?.length ? ` Added search terms: ${fb.added_terms.join(", ")}.` : "")
+      : canRefine ? "" : "Auto-refine is available for answers with HealthNest database sources.";
     marks.clear();
     updateFeedbackBar();
     renderRelated(data.related || []);
@@ -453,16 +456,26 @@ document.addEventListener("DOMContentLoaded", async () => {
     verdict.classList.toggle("agree", !!c.agree && !c.out_of_domain);
   }
 
-  // Topic clusters: loaded when the tab is opened, cached per (method, k)
-  async function loadAgeGroup(data) {
+  function updateAgeGroup(data) {
     const tag = document.getElementById("tagAgeGroup");
+    const category = data.web_evidence_token && !data.memory_used && !data.emergency_banner && ["answered", "abstained"].includes(data.status)
+      ? data.classification?.category : null;
+    if (category === ageTopic) return;
+    ageTopic = category;
     const requestId = ++ageRequest;
     tag.replaceChildren();
-    tag.hidden = true;
-    const category = data.classification && data.classification.category;
-    // Only send the public condition label, never the question or patient-document text.
-    if (!category || data.memory_used || ["self_harm", "out_of_scope"].includes(data.status)) return;
-    tag.hidden = false;
+    tag.title = "";
+    tag.hidden = !category;
+    if (!category) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "link-btn";
+    button.textContent = "Retry age-group lookup";
+    button.addEventListener("click", () => loadAgeGroup(category, tag, requestId, button));
+    loadAgeGroup(category, tag, requestId, button);
+  }
+
+  async function loadAgeGroup(category, tag, requestId, button) {
     tag.textContent = "Age group: checking evidence…";
     try {
       let info = ageCache.get(category);
@@ -470,12 +483,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         const response = await fetch(`/api/age-group?topic=${encodeURIComponent(category.slice(0, 150))}`);
         if (!response.ok) throw new Error("Age-group evidence is currently unavailable.");
         info = await response.json();
-        ageCache.set(category, info);
+        if (info.status === "found") ageCache.set(category, info);
       }
       if (requestId !== ageRequest) return;
       if (info.status !== "found") {
         tag.textContent = "Age group: not established";
         tag.title = info.reason || "No clear source identifies a most-affected age group.";
+        tag.append(" · ", button);
         return;
       }
       const url = new URL(info.source_url);
@@ -493,6 +507,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (requestId !== ageRequest) return;
       tag.textContent = "Age group: unavailable";
       tag.title = error.message;
+      tag.append(" · ", button);
     }
   }
 
@@ -554,22 +569,26 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // Pseudo (blind) relevance feedback, from the Feedback tab
-  document.getElementById("btnPseudo").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    const label = btn.innerHTML;
-    btn.textContent = "Refining…";
+  pseudoButton.addEventListener("click", async () => {
+    const previous = displayedAnswer;
+    pseudoButton.disabled = true;
+    feedbackMessage.textContent = "Checking the initial passages and refining the search…";
     try {
       const data = await askQuestion({ ...payload, pseudo_feedback: true, save_history: false });
+      if (displayedAnswer !== previous) return;
+      const fb = data.inspector?.feedback;
+      if (!fb?.applied) {
+        feedbackMessage.textContent = fb?.reason || "No passages qualified for pseudo feedback.";
+        return;
+      }
+      const sameRanking = previous.sources.length === data.sources.length &&
+        previous.sources.every((source, i) => source.chunk_id === data.sources[i].chunk_id);
       renderAnswerData(data);
-      const fb = (data.inspector && data.inspector.feedback) || {};
-      if (!fb.applied) document.getElementById("inspectorFeedback").textContent = `Pseudo feedback was not applied: ${fb.reason || "no confident first search"}`;
-      openTab("feedback");
+      feedbackMessage.textContent += sameRanking ? " The same sources kept their ranks." : " The displayed source ranking changed.";
     } catch (err) {
-      document.getElementById("inspectorFeedback").textContent = err.message;
+      if (displayedAnswer === previous) feedbackMessage.textContent = err.message;
     } finally {
-      btn.disabled = false;
-      btn.innerHTML = label;
+      if (displayedAnswer === previous) pseudoButton.disabled = false;
     }
   });
 
@@ -749,7 +768,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       again.addEventListener("click", async () => {
         again.disabled = true;
         try {
-          renderAnswerData(await askQuestion({ ...payload, spell_correct: false, save_history: false }));
+          const data = await askQuestion({ ...payload, spell_correct: false, save_history: false });
+          payload.spell_correct = false;
+          renderAnswerData(data);
         } catch (err) {
           note.textContent = err.message;
         }

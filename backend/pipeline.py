@@ -23,7 +23,7 @@ from backend.ir.rrf import LexicalRRF
 from backend.ir.linkgraph import LinkGraph, topic_of
 from backend.ir import rocchio
 from backend.ir.spelling import SpellingCorrector
-from backend.rag.abstain import evaluate_abstention
+from backend.rag.abstain import calculate_query_term_coverage, evaluate_abstention
 from backend.rag.scope import HealthScope
 from backend.rag.generator import generate_answer
 from backend.rag.llm_client import used_model
@@ -233,7 +233,8 @@ class HealthNestPipeline:
             res = sparse(depth)
             return res, [], res, []
         if retriever_type == "bm25":
-            res = BM25Retriever(self.index).search(expanded_q, top_k=depth)
+            bm25 = BM25Retriever(self.index)
+            res = bm25.search_weighted(q_weights, depth) if q_weights is not None else bm25.search(expanded_q, top_k=depth)
             return res, [], res, res
         if retriever_type == "dense":
             res = dense(depth)
@@ -246,9 +247,23 @@ class HealthNestPipeline:
         sparse_res, dense_res = sparse(fuse_depth), dense(fuse_depth)
         return sparse_res, dense_res, HybridRetriever().fuse(sparse_res, dense_res, top_k=depth, fusion_method="rrf"), []
 
+    def _pseudo_seeds(self, results, query, query_vector, concept_groups):
+        """Prefer first-pass passages covering more original concepts, preserving rank on ties."""
+        candidates = []
+        for row in results:
+            vector = self.dense_retriever.vector_of(row["chunk_id"])
+            if vector is None or float(query_vector @ vector) < config.ROCCHIO_PRF_MIN_DENSE:
+                continue
+            coverage = calculate_query_term_coverage(query, [row], concept_groups=concept_groups)
+            if coverage >= config.ABSTAIN_QUERY_COVERAGE_THRESHOLD:
+                candidates.append((coverage, row["chunk_id"]))
+        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+        return [cid for _, cid in candidates[:config.ROCCHIO_PRF_DOCS]]
+
     def _retrieve(self, expanded_q: str, retriever_type: str, top_k: int, link_mode: str,
                   use_champion_lists: bool = False, feedback: Optional[Dict[str, Any]] = None,
-                  profile: Optional[Dict[str, Any]] = None, dense_q: Optional[str] = None) -> Tuple[list, list, list, dict, dict]:
+                  profile: Optional[Dict[str, Any]] = None, dense_q: Optional[str] = None,
+                  concept_groups=None) -> Tuple[list, list, list, dict, dict]:
         """
         Returns (results, sparse_results, dense_results, link_info, feedback_info).
         Results are (optionally) Rocchio re-searched, link re-ranked and cut to top_k.
@@ -265,28 +280,38 @@ class HealthNestPipeline:
         if feedback:
             relevant, non_relevant = list(feedback.get("relevant", [])), list(feedback.get("non_relevant", []))
             info["mode"] = "explicit" if (relevant or non_relevant) else "pseudo"
-            if retriever_type == "bm25":
-                info["reason"] = "Feedback is not used with BM25 (no query vector)."
-            elif info["mode"] == "pseudo":
-                gate = info["first_dense_top"]
-                if gate is None:
-                    gate = float(self.dense_retriever.encode_query(dense_q or expanded_q) @ self.dense_retriever.vector_of(results[0]["chunk_id"])) if results else 0.0
-                if gate >= config.ROCCHIO_PRF_MIN_DENSE:
-                    relevant = [r["chunk_id"] for r in results[:config.ROCCHIO_PRF_DOCS]]
-                else:
-                    info["reason"] = f"First search not confident enough ({gate:.2f} < {config.ROCCHIO_PRF_MIN_DENSE})."
+            query_vector = None
+            if info["mode"] == "pseudo":
+                if results:
+                    query_vector = self.dense_retriever.encode_query(dense_q or expanded_q)
+                    relevant = self._pseudo_seeds(results, expanded_q, query_vector, concept_groups)
+                if not relevant:
+                    info["reason"] = "None of the initial passages matched the question closely enough to use for refinement."
             if relevant or non_relevant:
                 text = lambda cid: f"{self.index.chunks_map[cid]['question']} {self.index.chunks_map[cid]['text']}"
-                q_weights, added = rocchio.sparse_query(expanded_q, [text(c) for c in relevant], [text(c) for c in non_relevant], self.index)
-                vec = lambda ids: [v for v in (self.dense_retriever.vector_of(c) for c in ids) if v is not None]
-                q_vec = None if retriever_type == "rrf" else rocchio.dense_query(self.dense_retriever.encode_query(dense_q or expanded_q), vec(relevant), vec(non_relevant))
-                sparse_res, dense_res, results, bm25_res = self._search(expanded_q, retriever_type, depth + len(non_relevant),
-                                                              fuse_depth + len(non_relevant), use_champion_lists, q_weights, q_vec)
-                # Passages the user called "Not relevant" are not shown again for this search.
-                drop = set(non_relevant)
-                results = [r for r in results if r["chunk_id"] not in drop][:depth]
-                info.update(applied=True, relevant=relevant, non_relevant=non_relevant, added_terms=added)
-                if retriever_type == "rrf":
+                q_weights, q_vec, added = None, None, []
+                if retriever_type != "dense":
+                    q_weights, added = rocchio.sparse_query(expanded_q, [text(c) for c in relevant], [text(c) for c in non_relevant], self.index)
+                if retriever_type in ("dense", "hybrid"):
+                    vec = lambda ids: [v for v in (self.dense_retriever.vector_of(c) for c in ids) if v is not None]
+                    if query_vector is None:
+                        query_vector = self.dense_retriever.encode_query(dense_q or expanded_q)
+                    q_vec = rocchio.dense_query(query_vector, vec(relevant), vec(non_relevant))
+                new_sparse, new_dense, refined, new_bm25 = self._search(
+                    expanded_q, retriever_type, depth + len(non_relevant), fuse_depth + len(non_relevant),
+                    use_champion_lists, q_weights, q_vec)
+                if info["mode"] == "pseudo":
+                    # New terms can attract pages that have little to do with the original question.
+                    refined = [row for row in refined if calculate_query_term_coverage(
+                        expanded_q, [row], concept_groups=concept_groups) >= config.ABSTAIN_QUERY_COVERAGE_THRESHOLD]
+                if info["mode"] == "pseudo" and not refined:
+                    info["reason"] = "The expanded search found no close matches for the original question."
+                else:
+                    drop = set(non_relevant)
+                    results = [r for r in refined if r["chunk_id"] not in drop][:depth]
+                    sparse_res, dense_res, bm25_res = new_sparse, new_dense, new_bm25
+                    info.update(applied=True, relevant=relevant, non_relevant=non_relevant, added_terms=added)
+                if retriever_type == "rrf" and info["applied"]:
                     info["scope"] = "Rocchio updates TF-IDF; BM25 keeps the original query. Non-relevant passages are removed after fusion."
         info["bm25_top5"] = [r["chunk_id"] for r in bm25_res[:5]]
         if retriever_type == "rrf":
@@ -541,7 +566,7 @@ class HealthNestPipeline:
         if dense_q and base.get("language") == "hinglish":
             dense_q = base["understood_as"]
         results, sparse_res, dense_res, link_info, fb_info = self._retrieve(expanded_q, retriever_type, top_k, link_mode,
-                                                                            use_champion_lists, feedback, profile, dense_q)
+                                                                            use_champion_lists, feedback, profile, dense_q, concept_groups)
         lap("retrieval_ms", t0)
         pool = fb_info.pop("_pool", None)
         sources = [self._source(i, item) for i, item in enumerate(results, 1)]

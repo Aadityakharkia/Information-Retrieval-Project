@@ -1,0 +1,2191 @@
+{
+ "created_at": "2026-11-29T21:38:09.445263+00:00",
+ "setup": {
+  "queries": 120,
+  "retriever": "hybrid",
+  "pool": 10,
+  "ks": [
+   2,
+   3,
+   4,
+   5
+  ],
+  "main_k": 3,
+  "kmeans_app_seed": 42,
+  "stability_seeds": 10,
+  "representation": "lnc vectors of title + text (as in the app)",
+  "main_metric": "NMI against MedQuAD question type at k = 3 (fixed before running)",
+  "bonferroni_alpha": 0.0071,
+  "not_automated": "Test 6 (human rating of cluster labels) needs two raters."
+ },
+ "question_type_label_coverage": {
+  "definition": 610,
+  "treatment": 206,
+  "symptoms": 135,
+  "information": 62,
+  "causes": 53,
+  "diagnosis": 38,
+  "prevention": 35,
+  "risk": 19,
+  "other": 18,
+  "outlook": 15,
+  "genetics": 7,
+  "research": 1,
+  "frequency": 1
+ },
+ "by_k": {
+  "2": {
+   "kmeans": {
+    "purity": {
+     "mean": 0.735,
+     "sd": 0.1745
+    },
+    "nmi": {
+     "mean": 0.2796,
+     "sd": 0.2527
+    },
+    "ari": {
+     "mean": 0.1258,
+     "sd": 0.2976
+    },
+    "ari_answer": {
+     "mean": 0.1202,
+     "sd": 0.2511
+    },
+    "silhouette": {
+     "mean": 0.1272,
+     "sd": 0.09
+    },
+    "singletons": {
+     "mean": 0.0333,
+     "sd": 0.1795
+    },
+    "largest_share": {
+     "mean": 0.6367,
+     "sd": 0.1024
+    },
+    "best_precision": {
+     "mean": 0.7227,
+     "sd": 0.2985
+    },
+    "best_recall_share": {
+     "mean": 0.7205,
+     "sd": 0.1787
+    },
+    "ms": {
+     "mean": 1.5062,
+     "sd": 0.2342
+    }
+   },
+   "hac": {
+    "purity": {
+     "mean": 0.7425,
+     "sd": 0.1759
+    },
+    "nmi": {
+     "mean": 0.3217,
+     "sd": 0.286
+    },
+    "ari": {
+     "mean": 0.1798,
+     "sd": 0.3332
+    },
+    "ari_answer": {
+     "mean": 0.1915,
+     "sd": 0.2352
+    },
+    "silhouette": {
+     "mean": 0.1912,
+     "sd": 0.0912
+    },
+    "singletons": {
+     "mean": 0.6,
+     "sd": 0.4899
+    },
+    "largest_share": {
+     "mean": 0.8208,
+     "sd": 0.1196
+    },
+    "best_precision": {
+     "mean": 0.7203,
+     "sd": 0.3177
+    },
+    "best_recall_share": {
+     "mean": 0.9203,
+     "sd": 0.1216
+    },
+    "ms": {
+     "mean": 1.7022,
+     "sd": 0.2583
+    }
+   },
+   "random": {
+    "purity": {
+     "mean": 0.6842,
+     "sd": 0.1718
+    },
+    "nmi": {
+     "mean": 0.1429,
+     "sd": 0.126
+    },
+    "ari": {
+     "mean": -0.0206,
+     "sd": 0.1237
+    },
+    "best_precision": {
+     "mean": 0.6821,
+     "sd": 0.2957
+    },
+    "best_recall_share": {
+     "mean": 0.6847,
+     "sd": 0.1586
+    }
+   },
+   "wilcoxon": {
+    "purity": {
+     "n": 120,
+     "p": 0.5217069227352567,
+     "kmeans_better": 24,
+     "hac_better": 39,
+     "ties": 57
+    },
+    "nmi": {
+     "n": 120,
+     "p": 0.2064118603860977,
+     "kmeans_better": 48,
+     "hac_better": 51,
+     "ties": 21
+    },
+    "ari": {
+     "n": 120,
+     "p": 0.2179178760875612,
+     "kmeans_better": 47,
+     "hac_better": 52,
+     "ties": 21
+    },
+    "ari_answer": {
+     "n": 120,
+     "p": 0.000518713660274158,
+     "kmeans_better": 38,
+     "hac_better": 65,
+     "ties": 17
+    },
+    "silhouette": {
+     "n": 120,
+     "p": 7.809143187234768e-11,
+     "kmeans_better": 24,
+     "hac_better": 84,
+     "ties": 12
+    },
+    "best_precision": {
+     "n": 103,
+     "p": 0.6239657990084564,
+     "kmeans_better": 31,
+     "hac_better": 24,
+     "ties": 48
+    },
+    "best_recall_share": {
+     "n": 103,
+     "p": 4.058895668862297e-12,
+     "kmeans_better": 3,
+     "hac_better": 64,
+     "ties": 36
+    }
+   },
+   "vs_random": {
+    "kmeans": {
+     "nmi": {
+      "n": 120,
+      "p": 9.060755075607836e-07,
+      "kmeans_better": 56,
+      "hac_better": 19,
+      "ties": 45
+     },
+     "ari": {
+      "n": 120,
+      "p": 9.523162080703051e-06,
+      "kmeans_better": 50,
+      "hac_better": 19,
+      "ties": 51
+     },
+     "best_precision": {
+      "n": 103,
+      "p": 0.007339188167652447,
+      "kmeans_better": 24,
+      "hac_better": 11,
+      "ties": 68
+     },
+     "best_recall_share": {
+      "n": 103,
+      "p": 0.048157061437987966,
+      "kmeans_better": 22,
+      "hac_better": 14,
+      "ties": 67
+     }
+    },
+    "hac": {
+     "nmi": {
+      "n": 120,
+      "p": 7.117394270848072e-08,
+      "kmeans_better": 75,
+      "hac_better": 31,
+      "ties": 14
+     },
+     "ari": {
+      "n": 120,
+      "p": 9.469755449828906e-07,
+      "kmeans_better": 70,
+      "hac_better": 35,
+      "ties": 15
+     },
+     "best_precision": {
+      "n": 103,
+      "p": 0.03571831659010933,
+      "kmeans_better": 37,
+      "hac_better": 25,
+      "ties": 41
+     },
+     "best_recall_share": {
+      "n": 103,
+      "p": 2.411438281283902e-13,
+      "kmeans_better": 79,
+      "hac_better": 5,
+      "ties": 19
+     }
+    }
+   }
+  },
+  "3": {
+   "kmeans": {
+    "purity": {
+     "mean": 0.78,
+     "sd": 0.152
+    },
+    "nmi": {
+     "mean": 0.3579,
+     "sd": 0.2201
+    },
+    "ari": {
+     "mean": 0.1336,
+     "sd": 0.2497
+    },
+    "ari_answer": {
+     "mean": 0.1699,
+     "sd": 0.2385
+    },
+    "silhouette": {
+     "mean": 0.1358,
+     "sd": 0.0976
+    },
+    "singletons": {
+     "mean": 0.275,
+     "sd": 0.4824
+    },
+    "largest_share": {
+     "mean": 0.4983,
+     "sd": 0.0931
+    },
+    "best_precision": {
+     "mean": 0.8185,
+     "sd": 0.2671
+    },
+    "best_recall_share": {
+     "mean": 0.6196,
+     "sd": 0.1954
+    },
+    "ms": {
+     "mean": 1.5549,
+     "sd": 0.222
+    }
+   },
+   "hac": {
+    "purity": {
+     "mean": 0.8117,
+     "sd": 0.1539
+    },
+    "nmi": {
+     "mean": 0.4482,
+     "sd": 0.2774
+    },
+    "ari": {
+     "mean": 0.2567,
+     "sd": 0.3428
+    },
+    "ari_answer": {
+     "mean": 0.2847,
+     "sd": 0.2682
+    },
+    "silhouette": {
+     "mean": 0.1915,
+     "sd": 0.1049
+    },
+    "singletons": {
+     "mean": 1.3083,
+     "sd": 0.6164
+    },
+    "largest_share": {
+     "mean": 0.6883,
+     "sd": 0.1134
+    },
+    "best_precision": {
+     "mean": 0.7998,
+     "sd": 0.2801
+    },
+    "best_recall_share": {
+     "mean": 0.8272,
+     "sd": 0.1603
+    },
+    "ms": {
+     "mean": 1.6792,
+     "sd": 0.2423
+    }
+   },
+   "random": {
+    "purity": {
+     "mean": 0.7142,
+     "sd": 0.1665
+    },
+    "nmi": {
+     "mean": 0.2276,
+     "sd": 0.162
+    },
+    "ari": {
+     "mean": -0.0093,
+     "sd": 0.1482
+    },
+    "best_precision": {
+     "mean": 0.763,
+     "sd": 0.2734
+    },
+    "best_recall_share": {
+     "mean": 0.5842,
+     "sd": 0.1868
+    }
+   },
+   "wilcoxon": {
+    "purity": {
+     "n": 120,
+     "p": 0.0070509165856615,
+     "kmeans_better": 18,
+     "hac_better": 45,
+     "ties": 57
+    },
+    "nmi": {
+     "n": 120,
+     "p": 0.0007127354414404476,
+     "kmeans_better": 41,
+     "hac_better": 66,
+     "ties": 13
+    },
+    "ari": {
+     "n": 120,
+     "p": 0.0004141709127750603,
+     "kmeans_better": 38,
+     "hac_better": 67,
+     "ties": 15
+    },
+    "ari_answer": {
+     "n": 120,
+     "p": 3.5665196976587024e-05,
+     "kmeans_better": 38,
+     "hac_better": 73,
+     "ties": 9
+    },
+    "silhouette": {
+     "n": 120,
+     "p": 1.7568125534863132e-07,
+     "kmeans_better": 37,
+     "hac_better": 80,
+     "ties": 3
+    },
+    "best_precision": {
+     "n": 103,
+     "p": 0.3579404200386638,
+     "kmeans_better": 32,
+     "hac_better": 19,
+     "ties": 52
+    },
+    "best_recall_share": {
+     "n": 103,
+     "p": 4.807892646978509e-12,
+     "kmeans_better": 5,
+     "hac_better": 69,
+     "ties": 29
+    }
+   },
+   "vs_random": {
+    "kmeans": {
+     "nmi": {
+      "n": 120,
+      "p": 5.007043858810714e-09,
+      "kmeans_better": 71,
+      "hac_better": 23,
+      "ties": 26
+     },
+     "ari": {
+      "n": 120,
+      "p": 1.8631872732506012e-07,
+      "kmeans_better": 61,
+      "hac_better": 25,
+      "ties": 34
+     },
+     "best_precision": {
+      "n": 103,
+      "p": 0.0015968499762320232,
+      "kmeans_better": 26,
+      "hac_better": 13,
+      "ties": 64
+     },
+     "best_recall_share": {
+      "n": 103,
+      "p": 0.104490638936856,
+      "kmeans_better": 28,
+      "hac_better": 13,
+      "ties": 62
+     }
+    },
+    "hac": {
+     "nmi": {
+      "n": 120,
+      "p": 4.128758509316622e-13,
+      "kmeans_better": 90,
+      "hac_better": 19,
+      "ties": 11
+     },
+     "ari": {
+      "n": 120,
+      "p": 8.792944138361781e-12,
+      "kmeans_better": 86,
+      "hac_better": 23,
+      "ties": 11
+     },
+     "best_precision": {
+      "n": 103,
+      "p": 0.106341579826596,
+      "kmeans_better": 33,
+      "hac_better": 21,
+      "ties": 49
+     },
+     "best_recall_share": {
+      "n": 103,
+      "p": 2.948364656124412e-13,
+      "kmeans_better": 76,
+      "hac_better": 4,
+      "ties": 23
+     }
+    }
+   }
+  },
+  "4": {
+   "kmeans": {
+    "purity": {
+     "mean": 0.8375,
+     "sd": 0.1177
+    },
+    "nmi": {
+     "mean": 0.4262,
+     "sd": 0.2175
+    },
+    "ari": {
+     "mean": 0.1663,
+     "sd": 0.2082
+    },
+    "ari_answer": {
+     "mean": 0.2312,
+     "sd": 0.2035
+    },
+    "silhouette": {
+     "mean": 0.1485,
+     "sd": 0.1149
+    },
+    "singletons": {
+     "mean": 0.7917,
+     "sd": 0.7176
+    },
+    "largest_share": {
+     "mean": 0.3925,
+     "sd": 0.0877
+    },
+    "best_precision": {
+     "mean": 0.8935,
+     "sd": 0.1956
+    },
+    "best_recall_share": {
+     "mean": 0.5579,
+     "sd": 0.2172
+    },
+    "ms": {
+     "mean": 1.6006,
+     "sd": 0.2308
+    }
+   },
+   "hac": {
+    "purity": {
+     "mean": 0.8833,
+     "sd": 0.12
+    },
+    "nmi": {
+     "mean": 0.5183,
+     "sd": 0.2495
+    },
+    "ari": {
+     "mean": 0.2983,
+     "sd": 0.2944
+    },
+    "ari_answer": {
+     "mean": 0.3976,
+     "sd": 0.3064
+    },
+    "silhouette": {
+     "mean": 0.2145,
+     "sd": 0.1056
+    },
+    "singletons": {
+     "mean": 1.8583,
+     "sd": 0.7778
+    },
+    "largest_share": {
+     "mean": 0.5492,
+     "sd": 0.1041
+    },
+    "best_precision": {
+     "mean": 0.8817,
+     "sd": 0.2136
+    },
+    "best_recall_share": {
+     "mean": 0.7346,
+     "sd": 0.2054
+    },
+    "ms": {
+     "mean": 1.6197,
+     "sd": 0.2395
+    }
+   },
+   "random": {
+    "purity": {
+     "mean": 0.755,
+     "sd": 0.1353
+    },
+    "nmi": {
+     "mean": 0.2989,
+     "sd": 0.1759
+    },
+    "ari": {
+     "mean": 0.0156,
+     "sd": 0.1343
+    },
+    "best_precision": {
+     "mean": 0.8129,
+     "sd": 0.2379
+    },
+    "best_recall_share": {
+     "mean": 0.519,
+     "sd": 0.1966
+    }
+   },
+   "wilcoxon": {
+    "purity": {
+     "n": 120,
+     "p": 4.8779939935136277e-05,
+     "kmeans_better": 17,
+     "hac_better": 51,
+     "ties": 52
+    },
+    "nmi": {
+     "n": 120,
+     "p": 6.121110464411067e-06,
+     "kmeans_better": 35,
+     "hac_better": 72,
+     "ties": 13
+    },
+    "ari": {
+     "n": 120,
+     "p": 4.95562672366195e-06,
+     "kmeans_better": 36,
+     "hac_better": 69,
+     "ties": 15
+    },
+    "ari_answer": {
+     "n": 120,
+     "p": 3.310738339247958e-07,
+     "kmeans_better": 35,
+     "hac_better": 76,
+     "ties": 9
+    },
+    "silhouette": {
+     "n": 120,
+     "p": 5.752190861165238e-10,
+     "kmeans_better": 31,
+     "hac_better": 86,
+     "ties": 3
+    },
+    "best_precision": {
+     "n": 103,
+     "p": 0.49110792974217254,
+     "kmeans_better": 21,
+     "hac_better": 14,
+     "ties": 68
+    },
+    "best_recall_share": {
+     "n": 103,
+     "p": 3.1845078586596715e-11,
+     "kmeans_better": 4,
+     "hac_better": 67,
+     "ties": 32
+    }
+   },
+   "vs_random": {
+    "kmeans": {
+     "nmi": {
+      "n": 120,
+      "p": 4.905874512146299e-10,
+      "kmeans_better": 74,
+      "hac_better": 20,
+      "ties": 26
+     },
+     "ari": {
+      "n": 120,
+      "p": 1.9860629099023897e-10,
+      "kmeans_better": 73,
+      "hac_better": 18,
+      "ties": 29
+     },
+     "best_precision": {
+      "n": 103,
+      "p": 0.00012650857251820207,
+      "kmeans_better": 30,
+      "hac_better": 8,
+      "ties": 65
+     },
+     "best_recall_share": {
+      "n": 103,
+      "p": 0.02705115192854182,
+      "kmeans_better": 21,
+      "hac_better": 11,
+      "ties": 71
+     }
+    },
+    "hac": {
+     "nmi": {
+      "n": 120,
+      "p": 1.778200457643147e-15,
+      "kmeans_better": 93,
+      "hac_better": 18,
+      "ties": 9
+     },
+     "ari": {
+      "n": 120,
+      "p": 1.7742053842105556e-14,
+      "kmeans_better": 89,
+      "hac_better": 21,
+      "ties": 10
+     },
+     "best_precision": {
+      "n": 103,
+      "p": 0.0034039212608958135,
+      "kmeans_better": 31,
+      "hac_better": 18,
+      "ties": 54
+     },
+     "best_recall_share": {
+      "n": 103,
+      "p": 5.700810249643892e-12,
+      "kmeans_better": 72,
+      "hac_better": 3,
+      "ties": 28
+     }
+    }
+   }
+  },
+  "5": {
+   "kmeans": {
+    "purity": {
+     "mean": 0.8858,
+     "sd": 0.0994
+    },
+    "nmi": {
+     "mean": 0.4696,
+     "sd": 0.2153
+    },
+    "ari": {
+     "mean": 0.1722,
+     "sd": 0.1945
+    },
+    "ari_answer": {
+     "mean": 0.2591,
+     "sd": 0.2006
+    },
+    "silhouette": {
+     "mean": 0.1616,
+     "sd": 0.123
+    },
+    "singletons": {
+     "mean": 1.7667,
+     "sd": 0.793
+    },
+    "largest_share": {
+     "mean": 0.3492,
+     "sd": 0.073
+    },
+    "best_precision": {
+     "mean": 0.9354,
+     "sd": 0.1574
+    },
+    "best_recall_share": {
+     "mean": 0.5228,
+     "sd": 0.2383
+    },
+    "ms": {
+     "mean": 1.6648,
+     "sd": 0.2429
+    }
+   },
+   "hac": {
+    "purity": {
+     "mean": 0.9283,
+     "sd": 0.0896
+    },
+    "nmi": {
+     "mean": 0.534,
+     "sd": 0.2392
+    },
+    "ari": {
+     "mean": 0.2783,
+     "sd": 0.25
+    },
+    "ari_answer": {
+     "mean": 0.438,
+     "sd": 0.3149
+    },
+    "silhouette": {
+     "mean": 0.2197,
+     "sd": 0.108
+    },
+    "singletons": {
+     "mean": 2.6667,
+     "sd": 0.84
+    },
+    "largest_share": {
+     "mean": 0.4375,
+     "sd": 0.0975
+    },
+    "best_precision": {
+     "mean": 0.944,
+     "sd": 0.1382
+    },
+    "best_recall_share": {
+     "mean": 0.6328,
+     "sd": 0.2347
+    },
+    "ms": {
+     "mean": 1.5937,
+     "sd": 0.2353
+    }
+   },
+   "random": {
+    "purity": {
+     "mean": 0.7808,
+     "sd": 0.128
+    },
+    "nmi": {
+     "mean": 0.3239,
+     "sd": 0.1809
+    },
+    "ari": {
+     "mean": 0.0014,
+     "sd": 0.1386
+    },
+    "best_precision": {
+     "mean": 0.832,
+     "sd": 0.2366
+    },
+    "best_recall_share": {
+     "mean": 0.4461,
+     "sd": 0.1815
+    }
+   },
+   "wilcoxon": {
+    "purity": {
+     "n": 120,
+     "p": 7.5444080104696325e-06,
+     "kmeans_better": 12,
+     "hac_better": 47,
+     "ties": 61
+    },
+    "nmi": {
+     "n": 120,
+     "p": 6.1382517607200564e-06,
+     "kmeans_better": 31,
+     "hac_better": 71,
+     "ties": 18
+    },
+    "ari": {
+     "n": 120,
+     "p": 8.630162885795416e-07,
+     "kmeans_better": 27,
+     "hac_better": 74,
+     "ties": 19
+    },
+    "ari_answer": {
+     "n": 120,
+     "p": 1.7606714997239833e-08,
+     "kmeans_better": 28,
+     "hac_better": 78,
+     "ties": 14
+    },
+    "silhouette": {
+     "n": 120,
+     "p": 3.907771543196763e-09,
+     "kmeans_better": 32,
+     "hac_better": 82,
+     "ties": 6
+    },
+    "best_precision": {
+     "n": 103,
+     "p": 0.624805595331742,
+     "kmeans_better": 10,
+     "hac_better": 12,
+     "ties": 81
+    },
+    "best_recall_share": {
+     "n": 103,
+     "p": 3.7802410176565397e-06,
+     "kmeans_better": 11,
+     "hac_better": 55,
+     "ties": 37
+    }
+   },
+   "vs_random": {
+    "kmeans": {
+     "nmi": {
+      "n": 120,
+      "p": 4.433485369553961e-15,
+      "kmeans_better": 81,
+      "hac_better": 17,
+      "ties": 22
+     },
+     "ari": {
+      "n": 120,
+      "p": 1.162534363461739e-12,
+      "kmeans_better": 80,
+      "hac_better": 13,
+      "ties": 27
+     },
+     "best_precision": {
+      "n": 103,
+      "p": 4.861699084525467e-05,
+      "kmeans_better": 32,
+      "hac_better": 6,
+      "ties": 65
+     },
+     "best_recall_share": {
+      "n": 103,
+      "p": 0.00015012736056598154,
+      "kmeans_better": 30,
+      "hac_better": 9,
+      "ties": 64
+     }
+    },
+    "hac": {
+     "nmi": {
+      "n": 120,
+      "p": 1.636633945169197e-16,
+      "kmeans_better": 95,
+      "hac_better": 15,
+      "ties": 10
+     },
+     "ari": {
+      "n": 120,
+      "p": 3.827059606794809e-15,
+      "kmeans_better": 91,
+      "hac_better": 18,
+      "ties": 11
+     },
+     "best_precision": {
+      "n": 103,
+      "p": 3.0480595864543548e-05,
+      "kmeans_better": 34,
+      "hac_better": 7,
+      "ties": 62
+     },
+     "best_recall_share": {
+      "n": 103,
+      "p": 9.070244321735597e-12,
+      "kmeans_better": 68,
+      "hac_better": 6,
+      "ties": 29
+     }
+    }
+   }
+  }
+ },
+ "main": {
+  "k": 3,
+  "kmeans": {
+   "purity": {
+    "mean": 0.78,
+    "sd": 0.152
+   },
+   "nmi": {
+    "mean": 0.3579,
+    "sd": 0.2201
+   },
+   "ari": {
+    "mean": 0.1336,
+    "sd": 0.2497
+   },
+   "ari_answer": {
+    "mean": 0.1699,
+    "sd": 0.2385
+   },
+   "silhouette": {
+    "mean": 0.1358,
+    "sd": 0.0976
+   },
+   "singletons": {
+    "mean": 0.275,
+    "sd": 0.4824
+   },
+   "largest_share": {
+    "mean": 0.4983,
+    "sd": 0.0931
+   },
+   "best_precision": {
+    "mean": 0.8185,
+    "sd": 0.2671
+   },
+   "best_recall_share": {
+    "mean": 0.6196,
+    "sd": 0.1954
+   },
+   "ms": {
+    "mean": 1.5549,
+    "sd": 0.222
+   }
+  },
+  "hac": {
+   "purity": {
+    "mean": 0.8117,
+    "sd": 0.1539
+   },
+   "nmi": {
+    "mean": 0.4482,
+    "sd": 0.2774
+   },
+   "ari": {
+    "mean": 0.2567,
+    "sd": 0.3428
+   },
+   "ari_answer": {
+    "mean": 0.2847,
+    "sd": 0.2682
+   },
+   "silhouette": {
+    "mean": 0.1915,
+    "sd": 0.1049
+   },
+   "singletons": {
+    "mean": 1.3083,
+    "sd": 0.6164
+   },
+   "largest_share": {
+    "mean": 0.6883,
+    "sd": 0.1134
+   },
+   "best_precision": {
+    "mean": 0.7998,
+    "sd": 0.2801
+   },
+   "best_recall_share": {
+    "mean": 0.8272,
+    "sd": 0.1603
+   },
+   "ms": {
+    "mean": 1.6792,
+    "sd": 0.2423
+   }
+  },
+  "random": {
+   "purity": {
+    "mean": 0.7142,
+    "sd": 0.1665
+   },
+   "nmi": {
+    "mean": 0.2276,
+    "sd": 0.162
+   },
+   "ari": {
+    "mean": -0.0093,
+    "sd": 0.1482
+   },
+   "best_precision": {
+    "mean": 0.763,
+    "sd": 0.2734
+   },
+   "best_recall_share": {
+    "mean": 0.5842,
+    "sd": 0.1868
+   }
+  },
+  "wilcoxon": {
+   "purity": {
+    "n": 120,
+    "p": 0.0070509165856615,
+    "kmeans_better": 18,
+    "hac_better": 45,
+    "ties": 57
+   },
+   "nmi": {
+    "n": 120,
+    "p": 0.0007127354414404476,
+    "kmeans_better": 41,
+    "hac_better": 66,
+    "ties": 13
+   },
+   "ari": {
+    "n": 120,
+    "p": 0.0004141709127750603,
+    "kmeans_better": 38,
+    "hac_better": 67,
+    "ties": 15
+   },
+   "ari_answer": {
+    "n": 120,
+    "p": 3.5665196976587024e-05,
+    "kmeans_better": 38,
+    "hac_better": 73,
+    "ties": 9
+   },
+   "silhouette": {
+    "n": 120,
+    "p": 1.7568125534863132e-07,
+    "kmeans_better": 37,
+    "hac_better": 80,
+    "ties": 3
+   },
+   "best_precision": {
+    "n": 103,
+    "p": 0.3579404200386638,
+    "kmeans_better": 32,
+    "hac_better": 19,
+    "ties": 52
+   },
+   "best_recall_share": {
+    "n": 103,
+    "p": 4.807892646978509e-12,
+    "kmeans_better": 5,
+    "hac_better": 69,
+    "ties": 29
+   }
+  },
+  "vs_random": {
+   "kmeans": {
+    "nmi": {
+     "n": 120,
+     "p": 5.007043858810714e-09,
+     "kmeans_better": 71,
+     "hac_better": 23,
+     "ties": 26
+    },
+    "ari": {
+     "n": 120,
+     "p": 1.8631872732506012e-07,
+     "kmeans_better": 61,
+     "hac_better": 25,
+     "ties": 34
+    },
+    "best_precision": {
+     "n": 103,
+     "p": 0.0015968499762320232,
+     "kmeans_better": 26,
+     "hac_better": 13,
+     "ties": 64
+    },
+    "best_recall_share": {
+     "n": 103,
+     "p": 0.104490638936856,
+     "kmeans_better": 28,
+     "hac_better": 13,
+     "ties": 62
+    }
+   },
+   "hac": {
+    "nmi": {
+     "n": 120,
+     "p": 4.128758509316622e-13,
+     "kmeans_better": 90,
+     "hac_better": 19,
+     "ties": 11
+    },
+    "ari": {
+     "n": 120,
+     "p": 8.792944138361781e-12,
+     "kmeans_better": 86,
+     "hac_better": 23,
+     "ties": 11
+    },
+    "best_precision": {
+     "n": 103,
+     "p": 0.106341579826596,
+     "kmeans_better": 33,
+     "hac_better": 21,
+     "ties": 49
+    },
+    "best_recall_share": {
+     "n": 103,
+     "p": 2.948364656124412e-13,
+     "kmeans_better": 76,
+     "hac_better": 4,
+     "ties": 23
+    }
+   }
+  }
+ },
+ "extra": {
+  "top10_precision_mean": 0.6311,
+  "queries_with_relevant_in_top10": 103,
+  "kmeans_seed_stability_ari": {
+   "mean": 0.3037,
+   "sd": 0.1246
+  },
+  "k3_k4_ari": {
+   "kmeans": 0.6205,
+   "hac": 0.653
+  },
+  "duplicate_label_queries": {
+   "kmeans": 0,
+   "hac": 0
+  },
+  "empty_labels": {
+   "kmeans": 0,
+   "hac": 0
+  }
+ },
+ "languages": {
+  "en": {
+   "n": 40,
+   "nmi": {
+    "kmeans": 0.3251,
+    "hac": 0.4184,
+    "random": 0.231,
+    "p": 0.02590964061803297
+   },
+   "ari": {
+    "kmeans": 0.091,
+    "hac": 0.2066,
+    "random": -0.005,
+    "p": 0.021843398646654043
+   },
+   "best_precision": {
+    "kmeans": 0.6768,
+    "hac": 0.7268,
+    "random": 0.6515,
+    "p": 0.55004862175862
+   }
+  },
+  "hinglish": {
+   "n": 40,
+   "nmi": {
+    "kmeans": 0.3232,
+    "hac": 0.4189,
+    "random": 0.1928,
+    "p": 0.022717748357530834
+   },
+   "ari": {
+    "kmeans": 0.107,
+    "hac": 0.2451,
+    "random": -0.0283,
+    "p": 0.024840588220989605
+   },
+   "best_precision": {
+    "kmeans": 0.8774,
+    "hac": 0.8516,
+    "random": 0.8153,
+    "p": 0.47000950845099443
+   }
+  },
+  "hindi": {
+   "n": 40,
+   "nmi": {
+    "kmeans": 0.4254,
+    "hac": 0.5073,
+    "random": 0.2589,
+    "p": 0.18958703852770897
+   },
+   "ari": {
+    "kmeans": 0.2026,
+    "hac": 0.3185,
+    "random": 0.0054,
+    "p": 0.1410155631725863
+   },
+   "best_precision": {
+    "kmeans": 0.8923,
+    "hac": 0.8187,
+    "random": 0.8158,
+    "p": 0.0969898406315425
+   }
+  }
+ },
+ "per_query_main": [
+  {
+   "qid": "q:diabetes_sym:en",
+   "language": "en",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.1432,
+   "hac_nmi": 0.2976
+  },
+  {
+   "qid": "q:diabetes_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 6,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.5563,
+   "hac_nmi": 0.5803
+  },
+  {
+   "qid": "q:diabetes_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.418,
+   "hac_nmi": 0.5525
+  },
+  {
+   "qid": "q:diabetes_prev:en",
+   "language": "en",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2101,
+   "hac_nmi": 0.2081
+  },
+  {
+   "qid": "q:diabetes_prev:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.4915,
+   "hac_nmi": 0.5283
+  },
+  {
+   "qid": "q:diabetes_prev:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.5413,
+   "hac_nmi": 0.5146
+  },
+  {
+   "qid": "q:glaucoma_risk:en",
+   "language": "en",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2072,
+   "hac_nmi": 0.2072
+  },
+  {
+   "qid": "q:glaucoma_risk:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 5,
+   "kmeans_nmi": 0.4341,
+   "hac_nmi": 0.5179
+  },
+  {
+   "qid": "q:glaucoma_risk:hindi",
+   "language": "hindi",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.3709,
+   "hac_nmi": 0.6946
+  },
+  {
+   "qid": "q:asthma_treat:en",
+   "language": "en",
+   "relevant_in_top": 7,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.4327,
+   "hac_nmi": 0.3891
+  },
+  {
+   "qid": "q:asthma_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 8,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.7188,
+   "hac_nmi": 0.8648
+  },
+  {
+   "qid": "q:asthma_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 8,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.7447,
+   "hac_nmi": 0.8648
+  },
+  {
+   "qid": "q:dengue_sym:en",
+   "language": "en",
+   "relevant_in_top": 8,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2583,
+   "hac_nmi": 0.3587
+  },
+  {
+   "qid": "q:dengue_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.779,
+   "hac_nmi": 0.3447
+  },
+  {
+   "qid": "q:dengue_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.779,
+   "hac_nmi": 0.3447
+  },
+  {
+   "qid": "q:malaria_sym:en",
+   "language": "en",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.8292,
+   "hac_nmi": 0.8292
+  },
+  {
+   "qid": "q:malaria_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.7627,
+   "hac_nmi": 1.0
+  },
+  {
+   "qid": "q:malaria_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.8568,
+   "hac_nmi": 0.8292
+  },
+  {
+   "qid": "q:anemia_cause:en",
+   "language": "en",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2404,
+   "hac_nmi": 0.3529
+  },
+  {
+   "qid": "q:anemia_cause:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 6,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:anemia_cause:hindi",
+   "language": "hindi",
+   "relevant_in_top": 7,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1105,
+   "hac_nmi": 0.0674
+  },
+  {
+   "qid": "q:fever_treat:en",
+   "language": "en",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.1182,
+   "hac_nmi": 0.6713
+  },
+  {
+   "qid": "q:fever_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1105,
+   "hac_nmi": 0.577
+  },
+  {
+   "qid": "q:fever_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.5794,
+   "hac_nmi": 0.6318
+  },
+  {
+   "qid": "q:stroke_sym:en",
+   "language": "en",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.5794,
+   "hac_nmi": 1.0
+  },
+  {
+   "qid": "q:stroke_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 8,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1105,
+   "hac_nmi": 0.0491
+  },
+  {
+   "qid": "q:stroke_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 8,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.62,
+   "hac_nmi": 0.6067
+  },
+  {
+   "qid": "q:kidneystone_prev:en",
+   "language": "en",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.5574,
+   "hac_nmi": 0.2663
+  },
+  {
+   "qid": "q:kidneystone_prev:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:kidneystone_prev:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.1628,
+   "hac_nmi": 0.1491
+  },
+  {
+   "qid": "q:bp_treat:en",
+   "language": "en",
+   "relevant_in_top": 6,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2996,
+   "hac_nmi": 0.2961
+  },
+  {
+   "qid": "q:bp_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:bp_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 8,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2142,
+   "hac_nmi": 0.0887
+  },
+  {
+   "qid": "q:heartattack_sym:en",
+   "language": "en",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.3531,
+   "hac_nmi": 0.8648
+  },
+  {
+   "qid": "q:heartattack_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 7,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2142,
+   "hac_nmi": 0.7685
+  },
+  {
+   "qid": "q:heartattack_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.7447,
+   "hac_nmi": 0.8648
+  },
+  {
+   "qid": "q:epilepsy_treat:en",
+   "language": "en",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.3028,
+   "hac_nmi": 0.2072
+  },
+  {
+   "qid": "q:epilepsy_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.3992,
+   "hac_nmi": 0.604
+  },
+  {
+   "qid": "q:epilepsy_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 8,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.4975,
+   "hac_nmi": 0.4303
+  },
+  {
+   "qid": "q:psoriasis_treat:en",
+   "language": "en",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.4593,
+   "hac_nmi": 0.6989
+  },
+  {
+   "qid": "q:psoriasis_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1372,
+   "hac_nmi": 0.3401
+  },
+  {
+   "qid": "q:psoriasis_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 7,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.0751,
+   "hac_nmi": 0.8568
+  },
+  {
+   "qid": "q:gout_cause:en",
+   "language": "en",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2871,
+   "hac_nmi": 0.5091
+  },
+  {
+   "qid": "q:gout_cause:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.605,
+   "hac_nmi": 0.1306
+  },
+  {
+   "qid": "q:gout_cause:hindi",
+   "language": "hindi",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 5,
+   "kmeans_nmi": 0.5954,
+   "hac_nmi": 0.6437
+  },
+  {
+   "qid": "q:migraine_treat:en",
+   "language": "en",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.3144,
+   "hac_nmi": 0.2072
+  },
+  {
+   "qid": "q:migraine_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.522,
+   "hac_nmi": 0.6181
+  },
+  {
+   "qid": "q:migraine_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.8047,
+   "hac_nmi": 0.8471
+  },
+  {
+   "qid": "q:tb_diag:en",
+   "language": "en",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.3894,
+   "hac_nmi": 0.3493
+  },
+  {
+   "qid": "q:tb_diag:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2062,
+   "hac_nmi": 0.8271
+  },
+  {
+   "qid": "q:tb_diag:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.8327,
+   "hac_nmi": 0.3447
+  },
+  {
+   "qid": "q:pneumonia_sym:en",
+   "language": "en",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.5935,
+   "hac_nmi": 0.3003
+  },
+  {
+   "qid": "q:pneumonia_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.1133,
+   "hac_nmi": 1.0
+  },
+  {
+   "qid": "q:pneumonia_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 8,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2325,
+   "hac_nmi": 0.2191
+  },
+  {
+   "qid": "q:jointpain_cause:en",
+   "language": "en",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.3076,
+   "hac_nmi": 0.0887
+  },
+  {
+   "qid": "q:jointpain_cause:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.3894,
+   "hac_nmi": 0.7685
+  },
+  {
+   "qid": "q:jointpain_cause:hindi",
+   "language": "hindi",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.5556,
+   "hac_nmi": 0.1253
+  },
+  {
+   "qid": "q:hypothyroid_sym:en",
+   "language": "en",
+   "relevant_in_top": 1,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.3716,
+   "hac_nmi": 0.2694
+  },
+  {
+   "qid": "q:hypothyroid_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2142,
+   "hac_nmi": 0.4426
+  },
+  {
+   "qid": "q:hypothyroid_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.4634,
+   "hac_nmi": 0.5119
+  },
+  {
+   "qid": "q:gallstone_treat:en",
+   "language": "en",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.5473,
+   "hac_nmi": 0.731
+  },
+  {
+   "qid": "q:gallstone_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.4397,
+   "hac_nmi": 0.4952
+  },
+  {
+   "qid": "q:gallstone_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2583,
+   "hac_nmi": 0.2191
+  },
+  {
+   "qid": "q:hepb_prev:en",
+   "language": "en",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 5,
+   "kmeans_nmi": 0.3882,
+   "hac_nmi": 0.4025
+  },
+  {
+   "qid": "q:hepb_prev:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.5521,
+   "hac_nmi": 0.2064
+  },
+  {
+   "qid": "q:hepb_prev:hindi",
+   "language": "hindi",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.8217,
+   "hac_nmi": 0.4798
+  },
+  {
+   "qid": "q:constipation_treat:en",
+   "language": "en",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.3877,
+   "hac_nmi": 0.53
+  },
+  {
+   "qid": "q:constipation_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2633,
+   "hac_nmi": 0.4084
+  },
+  {
+   "qid": "q:constipation_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.3417,
+   "hac_nmi": 0.4602
+  },
+  {
+   "qid": "q:diarrhea_treat:en",
+   "language": "en",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.5077,
+   "hac_nmi": 0.6215
+  },
+  {
+   "qid": "q:diarrhea_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.556,
+   "hac_nmi": 0.5407
+  },
+  {
+   "qid": "q:diarrhea_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.6814,
+   "hac_nmi": 0.6215
+  },
+  {
+   "qid": "q:insomnia_treat:en",
+   "language": "en",
+   "relevant_in_top": 4,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.4739,
+   "hac_nmi": 0.4863
+  },
+  {
+   "qid": "q:insomnia_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.3501,
+   "hac_nmi": 0.3874
+  },
+  {
+   "qid": "q:insomnia_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 6,
+   "kmeans_nmi": 0.4651,
+   "hac_nmi": 0.5474
+  },
+  {
+   "qid": "q:depression_sym:en",
+   "language": "en",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:depression_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2924,
+   "hac_nmi": 0.577
+  },
+  {
+   "qid": "q:depression_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2924,
+   "hac_nmi": 0.6744
+  },
+  {
+   "qid": "q:cataract_treat:en",
+   "language": "en",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2072,
+   "hac_nmi": 0.6946
+  },
+  {
+   "qid": "q:cataract_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:cataract_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:jaundice_ov:en",
+   "language": "en",
+   "relevant_in_top": 1,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:jaundice_ov:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 4,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:jaundice_ov:hindi",
+   "language": "hindi",
+   "relevant_in_top": 4,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.1964,
+   "hac_nmi": 1.0
+  },
+  {
+   "qid": "q:acne_ov:en",
+   "language": "en",
+   "relevant_in_top": 4,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.3692,
+   "hac_nmi": 0.8482
+  },
+  {
+   "qid": "q:acne_ov:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 4,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.2785,
+   "hac_nmi": 0.4457
+  },
+  {
+   "qid": "q:acne_ov:hindi",
+   "language": "hindi",
+   "relevant_in_top": 4,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.2855,
+   "hac_nmi": 0.5525
+  },
+  {
+   "qid": "q:obesity_cause:en",
+   "language": "en",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.6344,
+   "hac_nmi": 0.2081
+  },
+  {
+   "qid": "q:obesity_cause:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.4442,
+   "hac_nmi": 0.293
+  },
+  {
+   "qid": "q:obesity_cause:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.4745,
+   "hac_nmi": 0.4285
+  },
+  {
+   "qid": "q:cholesterol_prev:en",
+   "language": "en",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.2461,
+   "hac_nmi": 0.6707
+  },
+  {
+   "qid": "q:cholesterol_prev:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 7,
+   "qtypes_in_top": 6,
+   "kmeans_nmi": 0.7677,
+   "hac_nmi": 0.7677
+  },
+  {
+   "qid": "q:cholesterol_prev:hindi",
+   "language": "hindi",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.2832,
+   "hac_nmi": 0.3586
+  },
+  {
+   "qid": "q:parkinson_sym:en",
+   "language": "en",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1105,
+   "hac_nmi": 0.5316
+  },
+  {
+   "qid": "q:parkinson_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2142,
+   "hac_nmi": 0.227
+  },
+  {
+   "qid": "q:parkinson_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.282,
+   "hac_nmi": 1.0
+  },
+  {
+   "qid": "q:alzheimer_risk:en",
+   "language": "en",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 1,
+   "kmeans_nmi": 0.0,
+   "hac_nmi": 0.0
+  },
+  {
+   "qid": "q:alzheimer_risk:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 4,
+   "kmeans_nmi": 0.2913,
+   "hac_nmi": 0.1033
+  },
+  {
+   "qid": "q:alzheimer_risk:hindi",
+   "language": "hindi",
+   "relevant_in_top": 9,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1451,
+   "hac_nmi": 0.0491
+  },
+  {
+   "qid": "q:chickenpox_ov:en",
+   "language": "en",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1105,
+   "hac_nmi": 0.0491
+  },
+  {
+   "qid": "q:chickenpox_ov:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1181,
+   "hac_nmi": 0.0491
+  },
+  {
+   "qid": "q:chickenpox_ov:hindi",
+   "language": "hindi",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2233,
+   "hac_nmi": 0.5283
+  },
+  {
+   "qid": "q:backpain_treat:en",
+   "language": "en",
+   "relevant_in_top": 7,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2518,
+   "hac_nmi": 0.3242
+  },
+  {
+   "qid": "q:backpain_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.147,
+   "hac_nmi": 0.6024
+  },
+  {
+   "qid": "q:backpain_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.1495,
+   "hac_nmi": 0.7117
+  },
+  {
+   "qid": "q:cough_treat:en",
+   "language": "en",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.3992,
+   "hac_nmi": 0.4739
+  },
+  {
+   "qid": "q:cough_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1064,
+   "hac_nmi": 0.3493
+  },
+  {
+   "qid": "q:cough_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 10,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.577,
+   "hac_nmi": 0.577
+  },
+  {
+   "qid": "q:peptic_ov:en",
+   "language": "en",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2869,
+   "hac_nmi": 0.6435
+  },
+  {
+   "qid": "q:peptic_ov:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2372,
+   "hac_nmi": 0.4915
+  },
+  {
+   "qid": "q:peptic_ov:hindi",
+   "language": "hindi",
+   "relevant_in_top": 3,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.2372,
+   "hac_nmi": 1.0
+  },
+  {
+   "qid": "q:hemorrhoid_treat:en",
+   "language": "en",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2808,
+   "hac_nmi": 0.1253
+  },
+  {
+   "qid": "q:hemorrhoid_treat:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2294,
+   "hac_nmi": 0.3035
+  },
+  {
+   "qid": "q:hemorrhoid_treat:hindi",
+   "language": "hindi",
+   "relevant_in_top": 5,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.4045,
+   "hac_nmi": 0.0887
+  },
+  {
+   "qid": "q:rabies_sym:en",
+   "language": "en",
+   "relevant_in_top": 1,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.1417,
+   "hac_nmi": 0.5316
+  },
+  {
+   "qid": "q:rabies_sym:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 1,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.5357,
+   "hac_nmi": 0.2081
+  },
+  {
+   "qid": "q:rabies_sym:hindi",
+   "language": "hindi",
+   "relevant_in_top": 1,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.4852,
+   "hac_nmi": 0.7188
+  },
+  {
+   "qid": "q:osteoporosis_prev:en",
+   "language": "en",
+   "relevant_in_top": 1,
+   "qtypes_in_top": 3,
+   "kmeans_nmi": 0.4048,
+   "hac_nmi": 0.4915
+  },
+  {
+   "qid": "q:osteoporosis_prev:hinglish",
+   "language": "hinglish",
+   "relevant_in_top": 0,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.3401,
+   "hac_nmi": 0.3401
+  },
+  {
+   "qid": "q:osteoporosis_prev:hindi",
+   "language": "hindi",
+   "relevant_in_top": 2,
+   "qtypes_in_top": 2,
+   "kmeans_nmi": 0.2142,
+   "hac_nmi": 0.0887
+  }
+ ]
+}

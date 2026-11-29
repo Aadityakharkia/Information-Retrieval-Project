@@ -99,54 +99,62 @@ export function createSearchEvidencePanel() {
   const card = document.getElementById("webEvidenceCard");
   const content = document.getElementById("webEvidenceContent");
   const message = document.getElementById("webEvidenceMessage");
-  const retry = document.getElementById("webEvidenceRetry");
-  const tasks = new Map();
-  let current, generation = 0;
+  const button = document.getElementById("webEvidenceSearch");
+  const dismiss = document.getElementById("webEvidenceDismiss");
+  let current = null;
 
-  async function update(data) {
-    current = data;
-    const version = ++generation;
-    const eligible = !data.memory_used && ["answered", "abstained"].includes(data.status);
-    card.hidden = !eligible;
-    if (!eligible) return;
-    retry.hidden = true;
-    content.replaceChildren();
-    if (!data.web_evidence_token) {
-      message.textContent = "Web evidence is unavailable for this search.";
-      card.setAttribute("aria-busy", "false");
+  function update(data) {
+    const eligible = data.web_evidence_token && !data.memory_used && ["answered", "abstained"].includes(data.status);
+    if (eligible && current?.question === data.question) {
+      current.token = data.web_evidence_token;
       return;
     }
-    card.setAttribute("aria-busy", "true");
-    message.textContent = "Searching the web and checking evidence… Your main answer is ready above.";
-    const key = data.question;
-    try {
-      if (!tasks.has(key)) {
-        tasks.set(key, fetch("/api/search-evidence", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: data.web_evidence_token }) })
-          .then(async response => {
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(result.error || "Web evidence is currently unavailable.");
-            return result;
-          }));
-      }
-      const report = await tasks.get(key).catch(error => { tasks.delete(key); throw error; });
-      // Only finished reports are reused; a rate-limited or partial one is fetched again next time.
-      if (report.status !== "complete") tasks.delete(key);
-      if (version !== generation) return;
-      message.textContent = report.message;
-      renderReport(content, report);
-      retry.hidden = report.status === "complete";
-    } catch (error) {
-      if (version !== generation) return;
-      message.textContent = error.message;
-      retry.hidden = false;
-    } finally {
-      if (version === generation) card.setAttribute("aria-busy", "false");
-    }
+    current = eligible ? { question: data.question, token: data.web_evidence_token } : null;
+    card.hidden = !eligible;
+    card.setAttribute("aria-busy", "false");
+    content.replaceChildren();
+    message.textContent = "";
+    button.disabled = false;
+    button.hidden = false;
+    dismiss.hidden = false;
+    button.textContent = "Search the web";
   }
-  retry.addEventListener("click", () => {
-    if (!current || card.getAttribute("aria-busy") === "true") return;
-    tasks.delete(current.question);
-    update(current);
+
+  dismiss.addEventListener("click", () => { card.hidden = true; });
+  button.addEventListener("click", async () => {
+    const search = current;
+    if (!search || button.disabled || button.hidden) return;
+    button.disabled = true;
+    dismiss.hidden = true;
+    card.setAttribute("aria-busy", "true");
+    message.textContent = "Searching the web and checking sources…";
+    try {
+      const response = await fetch("/api/search-evidence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: search.token }),
+      });
+      const report = await response.json().catch(() => null);
+      if (current !== search) return;
+      if (response.status === 410 || response.status === 403) {
+        button.hidden = true;
+        message.textContent = "Refresh this answer to request a new web search.";
+        return;
+      }
+      if (!response.ok || !report) throw new Error(report?.error || "Web evidence is currently unavailable.");
+      renderReport(content, report);
+      message.textContent = report.message;
+      button.hidden = report.status === "complete";
+    } catch (error) {
+      if (current !== search) return;
+      message.textContent = error.message;
+    } finally {
+      if (current === search) {
+        card.setAttribute("aria-busy", "false");
+        button.textContent = "Retry web search";
+        button.disabled = false;
+      }
+    }
   });
   return { update };
 }
