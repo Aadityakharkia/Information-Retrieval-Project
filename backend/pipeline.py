@@ -25,8 +25,10 @@ from backend.ir.spelling import SpellingCorrector
 from backend.rag.abstain import evaluate_abstention
 from backend.rag.scope import HealthScope
 from backend.rag.generator import generate_answer
+from backend.rag.llm_client import used_model
 from backend.rag.checker import verify_all_sentences
 from backend.rag.translate import translate_sentences
+from backend.rag.summary import summarise
 from backend.data.loader import load_dataset
 from backend.data.chunker import chunk_dataset
 from backend.memory import prescription, report
@@ -399,6 +401,7 @@ class HealthNestPipeline:
         spell_correct: bool = config.SPELL_CORRECT_DEFAULT,  # "Showing results for ..." on unknown words
         profile: Optional[Dict[str, Any]] = None,  # the patient's health profile (age, gender, BMI) for personalised ranking
         translate: bool = True,  # Hindi / Hinglish question -> verified English answer also shown in that language
+        summary: bool = config.SUMMARY_DEFAULT,  # overview paragraph(s) from all retrieved pages
     ) -> Dict[str, Any]:
         """
         Executes the complete RAG Q&A pipeline:
@@ -460,13 +463,13 @@ class HealthNestPipeline:
         # Hindi / Hinglish: show how the question was understood in English ("मधुमेह के लक्षण" -> "diabetes symptoms")
         base["understood_as"] = self.hinglish_expander.english_view(question) if base["language"] != "english" else None
         base["memory_used"] = memory["used"]
-        base["local_only"] = memory["used"]
+        base["local_only"] = memory["used"] and not config.SEND_DOCUMENTS_TO_LLM
         lap("preproc_ms", t0)
 
         if wiki_query and not self._wikipedia_allowed(question, wiki_query, memory, patient_docs or []):
             result = self._out_of_scope(base, "Wikipedia is searched only for health questions.")
         elif wiki_query:
-            result = self._ask_wikipedia(question, wiki_query, base, answered, model, top_k, enable_checker, memory["used"])
+            result = self._ask_wikipedia(question, wiki_query, base, answered, model, top_k, enable_checker, base["local_only"])
         elif memory["used"]:
             result = self._ask_memory(question, memory, base, answered, retriever_type, model, link_mode, enable_checker)
         else:
@@ -481,16 +484,31 @@ class HealthNestPipeline:
                 result["personal"] = health_profile.personal_notes(question, result, profile, patient_docs or [], pool)
         lap("explore_ms", t0)
         t0 = time.time()
+        # Overview from ALL retrieved pages, written by the same model; only when a model wrote the answer.
+        result["summary"] = None
+        if (summary and result["status"] in ("answered", "emergency") and result.get("sources")
+                and result.get("generator") not in (None, "mock", "verbatim")):
+            result["summary"] = summarise(question, result["sources"], model=model,
+                                          local_only=bool(result.get("local_only")), enable_checker=enable_checker)
+        lap("summary_ms", t0)
+        t0 = time.time()
         result["translation"] = None
         lang = result.get("language")
-        todo = [s_ for s_ in result.get("sentences") or [] if s_.get("origin") in ("database", "wikipedia")]
+        todo = [s_ for s_ in result.get("sentences") or [] if s_.get("origin") in ("database", "combined", "wikipedia")]
         if translate and lang in ("hindi", "hinglish") and todo:
             out, provider = translate_sentences([s_["text"] for s_ in todo], lang, model=model, local_only=bool(result.get("local_only")))
             if out:
                 for s_, t in zip(todo, out):
                     s_["translation"] = t
                 result["translation"] = {"language": lang, "provider": provider}
+            summ = [s_ for para in (result["summary"] or {}).get("paragraphs", []) for s_ in para]
+            if summ and out:
+                out_s, _ = translate_sentences([s_["text"] for s_ in summ], lang, model=model, local_only=bool(result.get("local_only")))
+                for s_, t in zip(summ, out_s or []):
+                    s_["translation"] = t
         lap("translation_ms", t0)
+        # The model that actually wrote the answer (differs from `model` when the requested one was unavailable).
+        result["model_used"] = used_model(result.get("generator"), model)
         lap("total_ms", start_time)
         return result
 
@@ -570,6 +588,9 @@ class HealthNestPipeline:
                                   "support": {"supported": True, "badge": "verbatim", "reasons": ["Copied word for word from your PDF."]}})
 
         missing, provider, link_info = [], None, {}
+        if memory["knowledge"] and config.SEND_DOCUMENTS_TO_LLM:
+            return self._ask_memory_llm(question, memory, base, answered, retriever_type, model, link_mode, enable_checker,
+                                        sources, sentences)
         if memory["knowledge"]:
             for med in memory["topics"][:5]:
                 stems = set(tokenize(med))
@@ -601,6 +622,52 @@ class HealthNestPipeline:
                 "missing_medicines": missing, "remarks": memory.get("remarks", []), "wikipedia_offer": offer, "expanded_query": question, "added_synonyms": [],
                 "inspector": {"sparse_top5": [], "dense_top5": [], "fused_top5": [s["chunk_id"] for s in sources][:5], "link_analysis": link_info},
                 "abstain": {"should_abstain": False, "reason": "Answered from the patient's own documents.", "metrics": {}}}
+
+    def _memory_hits(self, question, memory, retriever_type, link_mode):
+        """Database pages about each medicine / test the question is about. Returns (hits, missing, link_info)."""
+        hits, missing, link_info, seen = [], [], {}, set()
+        is_test = memory["topic_kind"] == "test"
+        for med in memory["topics"][:5]:
+            stems = set(tokenize(med))
+            lookup = med if is_test else prescription.lookup_query(question, med)
+            expanded, _ = self.hinglish_expander.expand_query(lookup)
+            results, _, _, med_links, _ = self._retrieve(expanded, retriever_type, MAX_TOP_K, link_mode)
+            # A passage counts only if it actually names this medicine or test.
+            found = [r for r in results if stems & set(tokenize(f"{r['chunk']['question']} {r['chunk']['text']}"))]
+            if is_test:
+                found = [r for r in found if report.page_is_about(med, topic_of(r["chunk"]["question"]))]
+            found = [r for r in found if r["chunk"]["chunk_id"] not in seen][:2]
+            if not found:
+                missing.append(med)
+                continue
+            seen.update(r["chunk"]["chunk_id"] for r in found)
+            hits.extend(found)
+            link_info = link_info or med_links
+        return hits, missing, link_info
+
+    def _ask_memory_llm(self, question, memory, base, answered, retriever_type, model, link_mode, enable_checker,
+                        sources, sentences) -> Dict[str, Any]:
+        """One grounded answer from the patient's own PDF lines [1..D] plus database pages [D+1..] (SEND_DOCUMENTS_TO_LLM).
+        The PDF lines are still shown word for word first; the model's sentences follow and are fact-checked against
+        the same pages, so a sentence about the patient's own value must match their PDF."""
+        doc_items = [{"chunk": {"chunk_id": s["chunk_id"], "question": s["question"], "text": s["text"]}} for s in sources]
+        hits, missing, link_info = self._memory_hits(question, memory, retriever_type, link_mode)
+        provider = None
+        if hits:
+            found, provider = self._generate(question, doc_items + hits, model, "combined", enable_checker=enable_checker)
+            if found:
+                for r in hits:
+                    sources.append(self._source(len(sources) + 1, r))
+                sentences.extend(found)
+            else:
+                missing = list(dict.fromkeys(missing + memory["topics"][:5]))
+        offer = None
+        if missing:
+            offer = self._wikipedia_offer(missing[0] if memory["topic_kind"] == "test" else prescription.lookup_query(question, missing[0]))
+        return {**base, "status": answered, "sentences": sentences, "sources": sources, "generator": provider or "verbatim",
+                "missing_medicines": missing, "remarks": memory.get("remarks", []), "wikipedia_offer": offer, "expanded_query": question, "added_synonyms": [],
+                "inspector": {"sparse_top5": [], "dense_top5": [], "fused_top5": [s["chunk_id"] for s in sources][:5], "link_analysis": link_info},
+                "abstain": {"should_abstain": False, "reason": "Answered from the patient's own documents and the HealthNest database.", "metrics": {}}}
 
     def _ask_wikipedia(self, question, wiki_query, base, answered, model, top_k, enable_checker, local_only) -> Dict[str, Any]:
         expanded, added = self.hinglish_expander.expand_query(wiki_query)

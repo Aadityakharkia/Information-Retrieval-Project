@@ -10,3 +10,10 @@ def private_store(tmp_path, monkeypatch):
     store = PatientStore(tmp_path / "private" / "test.db")
     monkeypatch.setattr(app_module, "store", store)
     return store
+
+
+@pytest.fixture
+def local_documents(monkeypatch):
+    """Questions about uploaded documents are answered on this computer only (SEND_DOCUMENTS_TO_LLM=false)."""
+    import config
+    monkeypatch.setattr(config, "SEND_DOCUMENTS_TO_LLM", False)

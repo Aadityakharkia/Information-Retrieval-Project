@@ -15,7 +15,7 @@ question ─► safety guard ─► patient's own prescription? ─► Hinglish 
 
 ```bash
 make install            # venv + dependencies
-cp .env.example .env    # optional: add GROQ_API_KEY for hosted LLM answers
+cp .env.example .env    # optional: add OPENAI_API_KEY (or GROQ_API_KEY) for hosted LLM answers
 make serve              # http://127.0.0.1:5001  (UI + API on one origin)
 ```
 
@@ -24,12 +24,17 @@ in `data/processed/` (git-ignored). `make build` forces a rebuild.
 
 ### LLM providers (first that works wins)
 
+Retrieval always runs first: the top pages from the HealthNest database go into a strict grounding prompt
+(`backend/rag/prompt.py`), and the model only writes an answer with `[n]` citations from them, which is then fact-checked.
+
 | Priority | Provider | When |
 |---|---|---|
-| 1 | Groq (`openai/gpt-oss-120b` default) | `GROQ_API_KEY` set |
-| 2 | Ollama (`llama3.2:1b` …) | local server at `OLLAMA_BASE_URL` |
-| 3 | Offline extractive generator | always available; no network needed |
+| 1 | OpenAI (`gpt-4o-mini` default) | `OPENAI_API_KEY` set; models from `OPENAI_MODELS` |
+| 2 | Groq (`openai/gpt-oss-120b`) | `GROQ_API_KEY` set; also the fallback if OpenAI fails |
+| 3 | Ollama (`llama3.2:1b` …) | local server at `OLLAMA_BASE_URL` |
+| 4 | Offline extractive generator | always available; no network needed |
 
+The provider follows the model id: ids in `OPENAI_MODELS` go to OpenAI, ids with `/` to Groq, tags with `:` to Ollama.
 The answer page shows which engine actually produced the answer.
 
 ## Project layout
@@ -71,6 +76,10 @@ config.py           all tunable parameters and paths
 
 `retriever` ∈ `sparse` · `bm25` · `dense` · `hybrid` (default). Invalid input returns `400 {"error": …}`.
 `/api/ask` also accepts `use_profile` (default true) and returns `classification` and `personal` (the "For you" panel).
+It also accepts `summary` (default true, `SUMMARY=false` in `.env` turns it off) and returns `summary`: an overview of one or two
+paragraphs that the model writes from **all** retrieved pages (`backend/rag/summary.py`). Every sentence cites its page and is
+fact-checked like the answer; the page shows it above the verified answer with "N of M sentences supported". There is no
+overview when no model is reachable (offline generator).
 
 ## Explore every search (former IR Explorer)
 
@@ -114,7 +123,10 @@ config.py           all tunable parameters and paths
 - **Text PDFs only** (10 MB, 30 pages, 10 files). Scanned or handwritten prescriptions are refused with a message.
 - **Test reports** (blood tests, scans) work too. Lines are quoted exactly; a value is compared only with the range printed on the same line, and unclear lines are never compared.
 - The PDF is not kept, only its text, in `data/private/` (git-ignored, not encrypted).
-- **Prescription lines are shown word for word**, never rewritten by a model, and questions that use them are answered on this computer only (local Ollama or the offline generator, never Groq).
+- **Prescription lines are shown word for word** first, never rewritten by a model. For "why / what is" questions the matching PDF lines
+  and the database pages about each medicine or test go to the selected model (OpenAI by default), which writes one cited
+  answer; every sentence is fact-checked against those pages. Set `SEND_DOCUMENTS_TO_LLM=false` to answer these questions on
+  this computer only (local Ollama or the offline generator). The health profile is never sent to a model.
 - **Wikipedia** is contacted only after the user approves the exact words. Pages are not added to the corpus.
 - History keeps the last 100 searches; self-harm searches are not saved.
 

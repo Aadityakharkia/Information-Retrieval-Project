@@ -26,6 +26,19 @@ fact-checked against the English pages and then translated for the patient by a 
 """
 
 
+def format_context(top_chunks: List[Dict[str, Any]]) -> str:
+    """The numbered reference pages [1]..[K] shared by the answer and the summary prompts."""
+    context_str_parts = []
+    for idx, item in enumerate(top_chunks, start=1):
+        chunk = item.get("chunk", item)
+        context_str_parts.append(
+            f"[{idx}] Reference Page {idx} (ID: {chunk.get('chunk_id', 'unknown')})\n"
+            f"Question: {chunk.get('question', '')}\n"
+            f"Content: {chunk.get('text', '')}\n"
+        )
+    return "\n".join(context_str_parts)
+
+
 def format_rag_prompt(
     question: str,
     top_chunks: List[Dict[str, Any]],

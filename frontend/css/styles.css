@@ -1552,3 +1552,15 @@ button.btn-pill { font-family: inherit; }
 .sentence-translated { font-size: 1.05em; }
 .sentence-english { font-size: 0.82rem; color: var(--text-muted); margin-top: 4px; flex-basis: 100%; width: 100%; }
 .translation-remark { border-style: dashed; }
+
+/* Overview written by the model from all retrieved pages */
+.summary-card { background: #ffffff; margin-bottom: 1.5rem; }
+.summary-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
+  margin-bottom: 1.2rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-light); }
+.summary-head h2 { font-size: 1.4rem; font-weight: 800; color: var(--text-pure); margin: 0; }
+.summary-body p { font-size: 1.02rem; line-height: 1.75; color: var(--text-pure); margin: 0 0 1rem; }
+.summary-body .citation-tag { margin-left: 2px; }
+.summary-body p.summary-english { font-size: 0.88rem; color: var(--text-muted); margin-top: -0.6rem; }
+.summary-unsupported { text-decoration: underline dotted #c5221f; text-underline-offset: 3px; }
+.summary-meta { font-size: 0.82rem; color: var(--text-muted); margin: 0.4rem 0 0; line-height: 1.5; }
+.badge-partial { background: #fff4e5; color: #8a4b00; }

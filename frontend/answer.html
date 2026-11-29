@@ -116,6 +116,16 @@
       <!-- Emergency Banner -->
       <div id="emergencyBanner" class="emergency-banner" style="display: none;"></div>
 
+      <!-- Overview written by the model from all retrieved pages (backend/rag/summary.py) -->
+      <section class="answer-hero-header summary-card" id="summaryCard" aria-labelledby="summaryHeading" hidden>
+        <div class="summary-head">
+          <h2 id="summaryHeading">Overview</h2>
+          <span class="answer-badge summary-badge" id="summaryBadge"></span>
+        </div>
+        <div id="summaryBody" class="summary-body"></div>
+        <p id="summaryMeta" class="summary-meta"></p>
+      </section>
+
       <!-- Verified Answer Card -->
       <div class="answer-hero-header" id="answerCard" style="background: #ffffff;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-light);">

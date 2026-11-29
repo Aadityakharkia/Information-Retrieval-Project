@@ -2,11 +2,15 @@
 backend/rag/llm_client.py
 LLM Client Interface for HealthNest.
 
-Provider chain (first that succeeds wins):
-  1. Groq cloud API   - when GROQ_API_KEY is configured and the model is a Groq model id.
-  2. Ollama (local)   - model tags such as llama3.2:1b.
-  3. Offline mock     - deterministic extractive answer built from the retrieved context,
+The pages are always retrieved first (backend/pipeline.py); the model only writes a cited answer from them.
+
+The provider follows the model id (first that succeeds wins):
+  1. OpenAI API       - model ids in config.OPENAI_MODELS (e.g. gpt-4o-mini) when OPENAI_API_KEY is set.
+  2. Groq cloud API   - model ids with '/' (e.g. openai/gpt-oss-120b) when GROQ_API_KEY is set.
+  3. Ollama (local)   - model tags such as llama3.2:1b.
+  4. Offline mock     - deterministic extractive answer built from the retrieved context,
                         so the system still works with no network / no model server.
+If the chosen hosted provider fails, the other configured hosted provider is tried before the offline mock.
 
 Temperature is 0.0 for deterministic, verifiable answers.
 """
@@ -22,6 +26,61 @@ import config
 from backend.ir.text import tokenize
 
 logger = logging.getLogger(__name__)
+
+
+def _call_openai(messages: List[Dict[str, str]], model: str, temperature: float) -> str:
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature}
+    headers = {"Authorization": f"Bearer {config.OPENAI_API_KEY}", "Content-Type": "application/json"}
+    res = requests.post(config.OPENAI_API_URL, headers=headers, json=payload, timeout=config.LLM_TIMEOUT_SECONDS)
+    if res.status_code == 400 and "temperature" in (res.text or ""):
+        # Reasoning models (o-series, gpt-5) accept only their default temperature.
+        payload.pop("temperature")
+        res = requests.post(config.OPENAI_API_URL, headers=headers, json=payload, timeout=config.LLM_TIMEOUT_SECONDS)
+    res.raise_for_status()
+    return (res.json()["choices"][0]["message"]["content"] or "").strip()
+
+
+def _hosted_provider(model: str) -> str:
+    """'openai' or 'groq' for a hosted model id (one without ':')."""
+    if model in config.OPENAI_MODELS:
+        return "openai"
+    if "/" in model or model in config.GROQ_MODELS:
+        return "groq"
+    return "openai" if config.OPENAI_API_KEY else "groq"
+
+
+def _try_hosted(messages: List[Dict[str, str]], model: str, temperature: float) -> Tuple[str, str]:
+    """Chosen hosted provider first, then the other configured one with its default model. ('', '') if none worked."""
+    first = _hosted_provider(model)
+    chain = [(first, model)]
+    other = "groq" if first == "openai" else "openai"
+    chain.append((other, (config.GROQ_MODELS if other == "groq" else config.OPENAI_MODELS or [""])[0]))
+    for provider, name in chain:
+        key = config.OPENAI_API_KEY if provider == "openai" else config.GROQ_API_KEY
+        if not key or not name:
+            continue
+        try:
+            text = (_call_openai if provider == "openai" else _call_groq)(messages, name, temperature)
+            if text:
+                return text, provider
+        except Exception as exc:
+            logger.warning("%s call failed (%s); falling back.", provider, exc)
+    return "", ""
+
+
+def used_model(provider: str, requested: str):
+    """The model a provider actually ran for a request for `requested`, following the fallback order above.
+    None when no model wrote the answer ('verbatim' or no generation)."""
+    if provider == "mock":
+        return "offline extractive"
+    if provider == "ollama":
+        return requested if ":" in requested else config.OLLAMA_MODELS[0]
+    if provider in ("openai", "groq"):
+        if ":" not in requested and requested != config.MOCK_MODEL and _hosted_provider(requested) == provider:
+            return requested
+        models = config.OPENAI_MODELS if provider == "openai" else config.GROQ_MODELS
+        return models[0] if models else requested
+    return None
 
 
 def _call_groq(messages: List[Dict[str, str]], model: str, temperature: float) -> str:
@@ -60,7 +119,7 @@ def generate_llm_response(
     local_only: bool = False,
 ) -> Tuple[str, str]:
     """
-    Returns (answer_text, provider) where provider is 'groq', 'ollama' or 'mock'.
+    Returns (answer_text, provider) where provider is 'openai', 'groq', 'ollama' or 'mock'.
     Never raises on provider failure; degrades to the next provider instead.
     local_only=True (used whenever a prescription is involved) never contacts another computer.
     """
@@ -76,24 +135,20 @@ def generate_llm_response(
         return generate_mock_rag_answer(messages), "mock"
 
     if model != config.MOCK_MODEL:
-        is_ollama_tag = ":" in model
-        if config.GROQ_API_KEY and not is_ollama_tag:
-            try:
-                return _call_groq(messages, model, temperature), "groq"
-            except Exception as exc:
-                logger.warning("Groq call failed (%s); falling back.", exc)
-        if is_ollama_tag:
+        if ":" in model:  # Ollama tag
             try:
                 text = _call_ollama(messages, model, temperature)
                 if text:
                     return text, "ollama"
             except Exception as exc:
                 logger.info("Ollama unavailable (%s); falling back.", exc)
-            if config.GROQ_API_KEY:  # local model missing -> use hosted default
-                try:
-                    return _call_groq(messages, config.GROQ_MODELS[0], temperature), "groq"
-                except Exception as exc:
-                    logger.warning("Groq fallback failed (%s).", exc)
+            # Local model missing -> the first configured hosted default.
+            model = (config.OPENAI_MODELS[0] if config.OPENAI_API_KEY and config.OPENAI_MODELS
+                     else config.GROQ_MODELS[0] if config.GROQ_API_KEY else "")
+        if model:
+            text, provider = _try_hosted(messages, model, temperature)
+            if text:
+                return text, provider
 
     logger.info("Using offline extractive generator.")
     return generate_mock_rag_answer(messages), "mock"
