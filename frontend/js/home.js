@@ -138,16 +138,35 @@ document.addEventListener("DOMContentLoaded", () => {
     if (suggestDropdown) {
       const SEARCH_ICON = `<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>`;
       const CLOCK_ICON = `<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>`;
+      let active = -1; // index of the keyboard-highlighted suggestion
       const hide = () => {
         suggestDropdown.classList.remove("active");
         suggestDropdown.replaceChildren();
+        active = -1;
+      };
+
+      // Bold the start of every word that matches what was typed ("back pa" -> **Back** **Pa**in).
+      const highlight = (span, text, typed) => {
+        const words = typed.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+        text.split(/(\s+)/).forEach((part) => {
+          const w = words.find((t) => part.toLowerCase().startsWith(t));
+          if (w) {
+            const b = document.createElement("strong");
+            b.textContent = part.slice(0, w.length);
+            span.append(b, part.slice(w.length));
+          } else {
+            span.append(part);
+          }
+        });
       };
 
       const addItem = (text, icon) => {
         const div = document.createElement("div");
         div.className = "suggest-item";
+        div.setAttribute("role", "option");
         div.innerHTML = `<svg class="suggest-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">${icon}</svg><span></span>`;
-        div.querySelector("span").textContent = text; // never innerHTML: searches are user input
+        highlight(div.querySelector("span"), text, searchInput.value); // text nodes only: searches are user input
+        div.dataset.value = text;
         div.addEventListener("click", (evt) => {
           evt.stopPropagation();
           searchInput.value = text;
@@ -205,8 +224,28 @@ document.addEventListener("DOMContentLoaded", () => {
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(refresh, 100);
       });
+      // Keyboard: arrows move through suggestions, Enter picks the highlighted one, Escape closes.
+      const items = () => [...suggestDropdown.querySelectorAll(".suggest-item")];
+      const setActive = (i) => {
+        const list = items();
+        active = list.length ? (i + list.length) % list.length : -1;
+        list.forEach((el, j) => el.classList.toggle("is-active", j === active));
+        if (active >= 0) list[active].scrollIntoView({ block: "nearest" });
+      };
       searchInput.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") hide();
+        const open = suggestDropdown.classList.contains("active");
+        if (e.key === "Escape") {
+          hide();
+        } else if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          e.preventDefault();
+          setActive(active + (e.key === "ArrowDown" ? 1 : -1));
+        } else if (open && e.key === "Enter" && active >= 0) {
+          e.preventDefault(); // stops the plain Enter search of the typed text
+          const value = items()[active].dataset.value;
+          searchInput.value = value;
+          hide();
+          triggerSearch(value);
+        }
       });
 
       document.addEventListener("click", (e) => {

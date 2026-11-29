@@ -55,9 +55,15 @@ def _clean(extract: str) -> str:
 
 
 def crawl(query: str) -> List[Dict[str, Any]]:
-    """Search Wikipedia and fetch the best pages: [{title, url, text, links}]."""
+    """Search Wikipedia and fetch the best pages: [{title, url, text, links}].
+    If the words find nothing, Wikipedia's own spelling suggestion is searched (see search())."""
     host = host_for(query)
-    found = _api(host, list="search", srsearch=query, srlimit=config.WIKIPEDIA_MAX_PAGES, srnamespace=0)
+    found = _api(host, list="search", srsearch=query, srlimit=config.WIKIPEDIA_MAX_PAGES, srnamespace=0, srinfo="suggestion|totalhits")
+    suggestion = found.get("query", {}).get("searchinfo", {}).get("suggestion")
+    if not found.get("query", {}).get("search") and suggestion:
+        # Nothing found for the approved words; use Wikipedia's own spelling suggestion ("heomoglobin" -> "hemoglobin").
+        found = _api(host, list="search", srsearch=suggestion, srlimit=config.WIKIPEDIA_MAX_PAGES, srnamespace=0)
+        crawl.last_suggestion = suggestion
     pages = []
     for hit in found.get("query", {}).get("search", []):
         data = _api(host, prop="extracts|links|info|pageprops", titles=hit["title"], explaintext=1, redirects=1,
@@ -74,7 +80,11 @@ def crawl(query: str) -> List[Dict[str, Any]]:
 
 def search(query: str, expanded: str, top_k: int) -> Dict[str, Any]:
     """Crawl, then rank passages with BM25 and break near-ties with HITS authority."""
+    crawl.last_suggestion = None
     pages = crawl(query)
+    suggestion = crawl.last_suggestion
+    if suggestion:
+        expanded = f"{expanded} {suggestion}"
     titles = {p["title"] for p in pages}
     auth, hub = hits({p["title"]: p["links"] & titles for p in pages}, titles) if pages else ({}, {})
     chunks = []
@@ -84,7 +94,7 @@ def search(query: str, expanded: str, top_k: int) -> Dict[str, Any]:
             # the title is part of each passage so that BM25 sees what page it came from
             chunks.append({**c, "url": p["url"], "origin": "wikipedia"})
     if not chunks:
-        return {"results": [], "pages": []}
+        return {"results": [], "pages": [], "suggestion": suggestion}
     index = InvertedIndex()
     index.index_chunks([{**c, "text": f"{c['question']}. {c['text']}"} for c in chunks])
     by_id = {c["chunk_id"]: c for c in chunks}
@@ -99,5 +109,5 @@ def search(query: str, expanded: str, top_k: int) -> Dict[str, Any]:
     res.sort(key=lambda r: -r.pop("_o"))
     for i, r in enumerate(res, 1):
         r["rank"] = i
-    return {"results": res[:top_k], "pages": [{"title": p["title"], "url": p["url"], "authority": round(auth.get(p["title"], 0.0), 4),
+    return {"results": res[:top_k], "suggestion": suggestion, "pages": [{"title": p["title"], "url": p["url"], "authority": round(auth.get(p["title"], 0.0), 4),
                                                "hub": round(hub.get(p["title"], 0.0), 4)} for p in pages]}

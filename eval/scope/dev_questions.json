@@ -1,0 +1,20 @@
+{
+ "_note": "Development set for the health-scope check, written separately from eval/model_comparison/queries.json (which stays the held-out test). English, Hinglish and Hindi.",
+ "off_topic": [
+  "who wrote the novel war and peace", "how many planets are in the solar system", "best way to learn javascript",
+  "what is the stock market", "how to make pasta at home", "who is the president of the united states",
+  "how does a car engine work", "what time is sunset today", "how to open a bank account", "best movies of 2025",
+  "how to change a flat tyre", "what is the tallest mountain in the world", "how to install python on windows",
+  "football world cup winner list", "cheapest flight to goa",
+  "ghar pe pizza kaise banaye", "sabse lambi nadi kaun si hai", "iphone ka price kya hai", "kal match kaun jeeta",
+  "naukri ke liye resume kaise likhe",
+  "सबसे ऊँचा पहाड़ कौन सा है", "बैंक खाता कैसे खोलें", "आज कौन सी फिल्म रिलीज़ हुई", "दिल्ली में घूमने की जगह", "कंप्यूटर कैसे ठीक करें"
+ ],
+ "health": [
+  "what causes frequent headaches", "how to treat a sprained ankle", "is it safe to take ibuprofen daily", "what is chikungunya",
+  "signs of vitamin b12 deficiency", "how long does flu last", "what is a normal heart rate", "can stress cause hair loss",
+  "how to reduce uric acid", "what is mucormycosis", "early signs of pregnancy", "how to stop snoring",
+  "baccho me bukhar ka ilaj", "gale me kharash ho to kya kare", "aankh me jalan kyun hoti hai", "pairon me sujan ka karan",
+  "neend na aane ka upay", "बच्चों में दस्त का इलाज", "सिर दर्द के घरेलू उपाय", "आंखों में जलन क्यों होती है", "पेशाब में जलन का कारण"
+ ]
+}

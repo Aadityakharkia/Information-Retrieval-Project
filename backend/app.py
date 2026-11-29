@@ -157,6 +157,7 @@ def api_ask():
             wiki_query=wiki_query,
             feedback=feedback,
             pseudo_feedback=bool(data.get("pseudo_feedback", config.PRF_DEFAULT)),
+            spell_correct=bool(data.get("spell_correct", config.SPELL_CORRECT_DEFAULT)),
         )
         # Crisis searches are never kept in the history.
         if result["status"] != "self_harm" and data.get("save_history", True):

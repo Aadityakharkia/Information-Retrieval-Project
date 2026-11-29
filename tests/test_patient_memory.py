@@ -187,9 +187,27 @@ def test_unknown_medicine_offers_wikipedia_but_does_not_contact_it(client, net):
 
 
 # --- Wikipedia permission -------------------------------------------------------
-def test_unknown_question_asks_permission_first(client, net):
-    body = ask(client, "what is the capital of France")
+def test_unknown_health_question_asks_permission_first(client, net):
+    body = ask(client, "what is mucormycosis black fungus")
     assert body["status"] == "abstained" and body["wikipedia_offer"]["query"] and net["get"] == []
+
+
+@pytest.mark.parametrize("q", ["what is the capital of France", "how to play guitar chords", "biryani kaise banate hain",
+                               "\u092d\u093e\u0930\u0924 \u0915\u0940 \u0930\u093e\u091c\u0927\u093e\u0928\u0940 \u0915\u094d\u092f\u093e \u0939\u0948"])
+def test_off_topic_is_out_of_scope_without_wikipedia_offer(client, net, q):
+    body = ask(client, q)
+    assert body["status"] == "out_of_scope" and body["wikipedia_offer"] is None and body["sources"] == []
+    assert net["get"] == []
+
+
+def test_server_refuses_wikipedia_for_off_topic_even_if_asked(client, net):
+    body = ask(client, "what is the capital of France", allow_wikipedia=True, wikipedia_query="capital of France")
+    assert body["status"] == "out_of_scope" and net["get"] == []
+
+
+def test_server_refuses_off_topic_words_typed_into_the_prompt(client, net):
+    body = ask(client, "what is mucormycosis", allow_wikipedia=True, wikipedia_query="capital of France")
+    assert body["status"] == "out_of_scope" and net["get"] == []
 
 
 @pytest.mark.parametrize("flag", [None, False, "true", 1])
@@ -222,17 +240,17 @@ def test_wikipedia_with_prescription_sends_only_the_approved_term(client, net):
 
 def test_wikipedia_answers_when_every_page_contains_the_term(client, net):
     """Regression: BM25 idf is tiny when all crawled pages share the term; the answer must not be rejected."""
-    body = ask(client, "zorblatt", allow_wikipedia=True, wikipedia_query="zorblatt")
+    body = ask(client, "what is zorblatt disease", allow_wikipedia=True, wikipedia_query="zorblatt")
     assert body["sources"][0]["score"] < config.ABSTAIN_SCORE_THRESHOLD or body["status"] == "answered"
     assert body["status"] == "answered"
 
 
 def test_wikipedia_rejects_unrelated_pages(client, net):
-    assert ask(client, "quokka habitat", allow_wikipedia=True, wikipedia_query="quokka habitat")["status"] == "abstained"
+    assert ask(client, "what is quokka disease", allow_wikipedia=True, wikipedia_query="quokka disease")["status"] == "abstained"
 
 
-@pytest.mark.parametrize("q,term", [("what is the capital of France?", "capital of France"), ("how do I renew my passport", "renew my passport"),
-                                    ("biryani kaise banate hain", "biryani banate")])
+@pytest.mark.parametrize("q,term", [("what is mucormycosis black fungus?", "mucormycosis black fungus"),
+                                    ("how do I treat black fungus", "treat black fungus"), ("black fungus ka ilaj kya hai", "black fungus ilaj")])
 def test_wikipedia_term_is_readable(client, net, q, term):
     assert ask(client, q)["wikipedia_offer"]["query"] == term
 
@@ -240,7 +258,7 @@ def test_wikipedia_term_is_readable(client, net, q, term):
 def test_wikipedia_failure_is_reported(client, monkeypatch):
     def boom(*a, **k): raise requests.ConnectionError("down")
     monkeypatch.setattr(requests, "get", boom)
-    body = ask(client, "x y", allow_wikipedia=True, wikipedia_query="zorblatt")
+    body = ask(client, "what is zorblatt disease", allow_wikipedia=True, wikipedia_query="zorblatt")
     assert body["status"] == "abstained" and "could not be reached" in body["abstain"]["reason"]
 
 
@@ -326,7 +344,7 @@ def test_explicit_feedback_refines_and_hides_not_relevant(client, private_store)
 def test_feedback_never_rescues_an_off_topic_question(client):
     any_id = ask(client, "what are the symptoms of diabetes")["sources"][0]["chunk_id"]
     body = ask(client, "what is the capital of France", feedback={"relevant": [any_id], "non_relevant": []})
-    assert body["status"] == "abstained"
+    assert body["status"] == "out_of_scope"
 
 
 @pytest.mark.parametrize("fb", [{"relevant": ["nope"]}, {"relevant": "x"}, [1], {"relevant": ["qa_00001_c0"], "non_relevant": ["qa_00001_c0"]},
@@ -339,3 +357,55 @@ def test_pseudo_feedback_is_off_by_default_and_optional(client):
     assert ask(client, "what are the symptoms of diabetes")["inspector"]["feedback"]["applied"] is False
     body = ask(client, "what are the symptoms of diabetes", pseudo_feedback=True)
     assert body["inspector"]["feedback"]["mode"] == "pseudo"
+
+
+# --- spelling correction through the API --------------------------------------------------
+def test_misspelled_question_is_answered_and_says_so(client):
+    body = ask(client, "what is heomoglobin")
+    assert body["status"] == "answered"
+    assert body["spelling"] == {"original": "what is heomoglobin", "corrected": "what is hemoglobin",
+                                "changes": [{"from": "heomoglobin", "to": "hemoglobin"}]}
+    assert [h["query"] for h in client.get("/api/history").get_json()["history"]] == ["what is heomoglobin"]  # history keeps what was typed
+
+
+def test_spelling_can_be_switched_off(client):
+    body = ask(client, "what is heomoglobin", spell_correct=False)
+    assert body["spelling"] is None and body["status"] == "abstained"
+
+
+def test_wikipedia_uses_its_own_suggestion_when_nothing_is_found(client, monkeypatch):
+    calls = []
+
+    class Res:
+        def __init__(self, body): self.body = body
+        def raise_for_status(self): pass
+        def json(self): return self.body
+
+    def get(url, params=None, **kw):
+        calls.append(params.get("srsearch") or params.get("titles"))
+        if params.get("list") == "search":
+            if params["srsearch"] == "zorblat":
+                return Res({"query": {"searchinfo": {"totalhits": 0, "suggestion": "zorblatt"}, "search": []}})
+            return Res({"query": {"search": [{"title": "Zorblatt"}]}})
+        return Res({"query": {"pages": [{"title": "Zorblatt", "fullurl": "https://en.wikipedia.org/wiki/Zorblatt", "links": [],
+                                         "extract": "Zorblatt is a fictional illness treated with rest and water every day."}]}})
+    monkeypatch.setattr(requests, "get", get)
+    body = ask(client, "what is zorblat infection", allow_wikipedia=True, wikipedia_query="zorblat")
+    assert body["status"] == "answered" and body["wikipedia_suggestion"] == "zorblatt"
+    assert calls[:2] == ["zorblat", "zorblatt"]
+
+
+def test_medicine_names_from_the_prescription_are_never_spell_corrected(client):
+    """Regression: "montral" (a brand on the prescription) was changed to "montreal" before the memory check."""
+    upload(client, make_pdf(["City Clinic", "TAB MONTRAL LC 1 Twice A Day 2 Days 2"]))
+    for q in ("montral", "was montral given to me", "what is montral"):
+        body = ask(client, q)
+        assert body["memory_used"] and body["spelling"] is None, q
+        assert body["sentences"][0]["text"] == "TAB MONTRAL LC 1 Twice A Day 2 Days 2"
+        assert "(added " in body["sources"][0]["question"]
+
+
+def test_spelling_still_works_for_people_with_documents(client):
+    upload(client, make_pdf(["City Clinic", "TAB MONTRAL LC 1 Twice A Day 2 Days 2"]))
+    body = ask(client, "what is heomoglobin")
+    assert body["spelling"]["corrected"] == "what is hemoglobin" and body["memory_used"] is False

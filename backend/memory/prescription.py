@@ -200,7 +200,7 @@ def analyse(question: str, docs: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 def _add(result: Dict[str, Any], doc: Dict[str, Any], kind: str, pairs: List[Tuple[str, Any]]) -> None:
     if pairs:
-        result["sources"].append({"doc_id": doc["id"], "filename": doc["filename"], "kind": kind, "hidden": max(0, len(pairs) - MAX_LINES),
+        result["sources"].append({"doc_id": doc["id"], "filename": doc["filename"], "created": doc.get("created"), "kind": kind, "hidden": max(0, len(pairs) - MAX_LINES),
                                   "lines": [{"text": t, "note": n} for t, n in pairs[:MAX_LINES]]})
 
 

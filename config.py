@@ -117,6 +117,18 @@ PRF_DEFAULT = False
 ROCCHIO_PRF_DOCS = 3
 ROCCHIO_PRF_MIN_DENSE = 0.45      # best value on the dev half (0.45 / 0.55 / 0.65 tried)
 
+# Query spelling correction (backend/ir/spelling.py): k-gram candidates + edit distance
+SPELL_CORRECT_DEFAULT = True
+SPELL_MIN_WORD_LEN = 5          # shorter words are too ambiguous to correct
+SPELL_MIN_WORD_FREQ = 3         # a word is "known" / can be suggested if the corpus has it this often
+SPELL_MIN_JACCARD = 0.3         # bigram overlap needed before computing edit distance
+
+# Health-scope check (backend/rag/scope.py): non-health questions get "out of scope", no Wikipedia offer.
+# Tuned on eval/scope/dev_questions.json; see eval/scope/results.json for the held-out test.
+SCOPE_DENSE_SURE = 0.50         # this close to a medical passage = health, whatever else it resembles
+SCOPE_DENSE_MIN = 0.25          # below this nothing counts as health (unless it has a medical term)
+SCOPE_MARGIN = 0.10             # health similarity must beat the closest non-health subject by this much
+
 # RAG & LLM Configuration
 # Provider order: Groq (if GROQ_API_KEY set) -> local Ollama -> offline extractive mock.
 # Ollama model tags contain ':' (e.g. llama3.2:1b); Groq model ids do not.

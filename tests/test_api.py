@@ -52,7 +52,7 @@ def test_every_retriever_answers(client, retriever):
 
 def test_off_topic_question_abstains(client):
     body = ask(client, "What is the capital of France?").get_json()
-    assert body["status"] == "abstained"
+    assert body["status"] == "out_of_scope" and body["wikipedia_offer"] is None
     assert body["sentences"] == []
 
 
@@ -104,3 +104,9 @@ def test_parse_citations_accepts_fullwidth_brackets():
     normalised = generator.re.sub(r"[【\[]\s*(\d+(?:\s*,\s*\d+)*)\s*[】\]]", r"[\1]", text)
     clean, ids, valid = parse_citations(normalised, max_k=5)
     assert ids == [1] and valid and "【" not in clean
+
+
+@pytest.mark.parametrize("typed,expect", [("what is dia", "diabet"), ("back pa", "back pain"), ("heomo", "hemo"), ("pet d", "pet dard")])
+def test_suggestions_for_sentences_and_typos(client, typed, expect):
+    got = client.get(f"/api/suggest?q={typed}").get_json()["suggestions"]
+    assert got and expect in got[0].lower()

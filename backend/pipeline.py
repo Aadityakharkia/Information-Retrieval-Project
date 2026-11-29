@@ -21,7 +21,9 @@ from backend.ir.dense import DenseRetriever
 from backend.ir.hybrid import HybridRetriever
 from backend.ir.linkgraph import LinkGraph, topic_of
 from backend.ir import rocchio
+from backend.ir.spelling import SpellingCorrector
 from backend.rag.abstain import evaluate_abstention
+from backend.rag.scope import HealthScope
 from backend.rag.generator import generate_answer
 from backend.rag.checker import verify_all_sentences
 from backend.data.loader import load_dataset
@@ -71,6 +73,11 @@ class HealthNestPipeline:
 
         # 3. Topic link graph + PageRank (about a second to build, so it is not cached)
         self.link_graph = LinkGraph(self.chunks)
+        # 4. Spelling correction vocabulary (words of the indexed passages); Hinglish lexicon words are protected
+        lexicon_words = {w for k, vals in self.hinglish_expander.term_map.items() for w in (k + " " + " ".join(vals)).split()}
+        # 5. Health-scope check: non-health questions get "out of scope" and no Wikipedia offer
+        self.scope = HealthScope(self.dense_retriever, self.hinglish_expander.term_map)
+        self.speller = SpellingCorrector((f"{c['question']} {c['text']}" for c in self.chunks), protected=lexicon_words)
         logger.info("Link graph: %d topics, %d links", len(self.link_graph.nodes), self.link_graph.n_edges)
 
         self.is_initialized = True
@@ -189,6 +196,21 @@ class HealthNestPipeline:
             "link": item.get("link"),
         }
 
+    def _out_of_scope(self, base: Dict[str, Any], reason: str, scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """HealthNest answers health questions only: no answer, no sources, no Wikipedia offer."""
+        return {**base, "status": "out_of_scope", "sentences": [], "sources": [], "related": [], "wikipedia_offer": None,
+                "scope": scope or {"in_scope": False, "reason": reason},
+                "abstain": {"should_abstain": True, "reason": f"Out of scope: {reason}", "metrics": {}}}
+
+    def _wikipedia_allowed(self, question: str, wiki_query: str, memory: Dict[str, Any], docs: List[Dict[str, Any]]) -> bool:
+        """Server-side guard: Wikipedia only for health questions (or about the patient's own documents), and the
+        approved words must themselves be about health unless they come from the question or the documents."""
+        if not (memory["used"] or self.scope.check(question)["in_scope"]):
+            return False
+        known = {w.lower() for w in re.findall(r"[\w\u0900-\u097F]+", question + " " + " ".join(d["text"] for d in docs))}
+        typed = {w.lower() for w in re.findall(r"[\w\u0900-\u097F]+", wiki_query)}
+        return typed <= known or self.scope.check(wiki_query)["in_scope"]
+
     @staticmethod
     def _wikipedia_offer(term: str) -> Optional[Dict[str, str]]:
         """What the user is asked to approve. Nothing is sent to Wikipedia until they do."""
@@ -240,6 +262,7 @@ class HealthNestPipeline:
         wiki_query: Optional[str] = None,  # set only after the user approved this exact term
         feedback: Optional[Dict[str, List[str]]] = None,  # explicit Rocchio marks {"relevant": [...], "non_relevant": [...]}
         pseudo_feedback: bool = config.PRF_DEFAULT,  # automatic Rocchio from the first search's top results
+        spell_correct: bool = config.SPELL_CORRECT_DEFAULT,  # "Showing results for ..." on unknown words
     ) -> Dict[str, Any]:
         """
         Executes the complete RAG Q&A pipeline:
@@ -283,13 +306,27 @@ class HealthNestPipeline:
 
         answered = "emergency" if safety["is_emergency"] else "answered"
         t0 = time.time()
-        base["language"] = detect_language(question)
+        # Spelling: unknown words are replaced by the closest common corpus word, and the page says so
+        # ("Showing results for ..."), with a link to search for the original words instead.
+        # The patient's own documents are checked FIRST, with the words exactly as typed: medicine brand names
+        # ("MONTRAL") are not English words and must never be "corrected" (it once became "montreal").
+        base["spelling"] = None
         memory = prescription.analyse(question, patient_docs or [])
+        if spell_correct and not wiki_query and not memory["used"]:
+            doc_words = {w.lower() for d in (patient_docs or []) for w in re.findall(r"[A-Za-z]+", d["text"])}
+            corrected, changes = self.speller.correct(question, keep=doc_words)
+            if changes:
+                base["spelling"] = {"original": question, "corrected": corrected, "changes": [{"from": a, "to": b} for a, b in changes]}
+                question = corrected
+                memory = prescription.analyse(question, patient_docs or [])  # e.g. "my heomoglobin" -> report line
+        base["language"] = detect_language(question)
         base["memory_used"] = memory["used"]
         base["local_only"] = memory["used"]
         lap("preproc_ms", t0)
 
-        if wiki_query:
+        if wiki_query and not self._wikipedia_allowed(question, wiki_query, memory, patient_docs or []):
+            result = self._out_of_scope(base, "Wikipedia is searched only for health questions.")
+        elif wiki_query:
             result = self._ask_wikipedia(question, wiki_query, base, answered, model, top_k, enable_checker, memory["used"])
         elif memory["used"]:
             result = self._ask_memory(question, memory, base, answered, retriever_type, model, link_mode, enable_checker)
@@ -329,9 +366,13 @@ class HealthNestPipeline:
                                        dense_top_score=fb_info["first_dense_top"])
         lap("abstain_ms", t0)
         out["abstain"] = decision
-        offer = self._wikipedia_offer(self._search_term(question))
         if enable_abstain and decision["should_abstain"]:
-            return {**out, "status": "abstained", "wikipedia_offer": offer}
+            # Not answerable from the database: offer Wikipedia only if the question is about health at all.
+            scope = self.scope.check(question, fb_info["first_dense_top"])
+            if not scope["in_scope"]:
+                return self._out_of_scope(out, scope["reason"], scope)
+            return {**out, "status": "abstained", "wikipedia_offer": self._wikipedia_offer(self._search_term(question))}
+        offer = self._wikipedia_offer(self._search_term(question))
 
         t0 = time.time()
         sentences, provider = self._generate(question, results, model, "database", added_terms=added_terms, enable_checker=enable_checker)
@@ -356,7 +397,8 @@ class HealthNestPipeline:
             if doc["hidden"]:
                 text += f"\n({doc['hidden']} more lines in this PDF are not shown)"
             sources.append({"n": n, "origin": doc["kind"], "url": None, "chunk_id": f"{label}_{doc['doc_id']}", "qa_id": None,
-                            "question": f"Your {label}: {doc['filename']}", "text": text, "score": None,
+                            "question": f"Your {label}: {doc['filename']}" + (f" (added {time.strftime('%d %b %Y', time.localtime(doc['created']))})" if doc.get("created") else ""),
+                            "text": text, "score": None,
                             "zone_scores": {}, "matched_terms": [], "sparse_rank": None, "dense_rank": None, "link": None})
             for line in doc["lines"]:
                 sentences.append({"sentence_id": len(sentences) + 1, "text": line["text"], "raw_text": line["text"], "citations": [n],
@@ -405,6 +447,9 @@ class HealthNestPipeline:
         except wikipedia.WikipediaError as exc:
             return {**out, "status": "abstained", "abstain": {"should_abstain": True, "reason": str(exc), "metrics": {}}}
         results = found["results"]
+        if found.get("suggestion"):
+            out["wikipedia_suggestion"] = found["suggestion"]
+            wiki_query = f"{wiki_query} {found['suggestion']}"  # the coverage check below uses the corrected words too
         sources = [self._source(i, r, "wikipedia") for i, r in enumerate(results, 1)]
         out.update(sources=sources, wikipedia_pages=found["pages"])
         out["inspector"]["fused_top5"] = [s["chunk_id"] for s in sources[:5]]
@@ -443,120 +488,29 @@ class HealthNestPipeline:
         return HybridRetriever().fuse(sparse_res, dense_res, top_k=top_k, fusion_method="rrf")
 
 
+    # Common searches shown first when they match (also make sense for patients typing one word).
+    COMMON_SEARCHES = [
+        "diabetes symptoms", "diabetes treatment and diet", "what is diabetes", "fever remedies and treatment",
+        "stomach ache and acidity remedies", "headache relief and causes", "high blood pressure management",
+        "insomnia and sleep remedies", "skin rash and itching relief", "paracetamol dosage", "amoxicillin side effects",
+        "asthma symptoms and treatment", "stroke warning signs", "back pain relief", "knee pain causes",
+        "thyroid symptoms", "anemia symptoms", "cholesterol diet", "kidney stones prevention", "migraine treatment",
+        "dengue symptoms", "malaria symptoms", "pregnancy diet", "vitamin d deficiency", "heart attack symptoms",
+    ]
+
     def suggest_queries(self, prefix: str, limit: int = 8) -> List[str]:
         """
-        Comprehensive IR Auto-Suggest Engine using Prefix Match & IR Term Vocabulary.
-        Matches query prefixes against:
-        1. Concise health search terms & completions (e.g., diabetes, fever, stomach ache)
-        2. Core medical Q&A database questions
-        3. Hinglish lexicon mappings (e.g. pet me dard, bukhar, sir dard)
-        4. Dataset document vocabulary terms
+        Type-ahead suggestions for the search box (backend/ir/suggest.py): every typed word must start a word
+        of the suggestion, so whole sentences work ("what is dia", "back pa"); typos fall back to the closest
+        spelling ("heomo"). Built once, then a few milliseconds per keystroke.
         """
-        if not prefix or len(prefix.strip()) < 1:
+        if not prefix or not prefix.strip():
             return []
-
         self.initialize()
-        clean_pfx = prefix.strip().lower()
-        suggestions = []
-        seen = set()
-
-        import re
-
-        # Concise Health Search Terms & Standard Completions
-        short_completions = [
-            "diabetes",
-            "diabetes symptoms",
-            "what is diabetes",
-            "diabetes treatment & diet",
-            "fever remedies and treatment",
-            "fever dosage for adults",
-            "bukhar (fever)",
-            "stomach ache and acidity remedies",
-            "pet me dard (stomach pain)",
-            "headache relief and causes",
-            "sir me dard (headache)",
-            "high blood pressure management",
-            "insomnia and sleep remedies",
-            "skin rash and itching relief",
-            "paracetamol dosage",
-            "amoxicillin side effects",
-            "asthma symptoms and treatment",
-            "stroke warning signs"
-        ]
-
-        # Preset Core Medical Questions
-        core_medical_queries = [
-            "What are the early symptoms of diabetes?",
-            "What are the common remedies for fever and body ache?",
-            "What is the recommended dosage for Paracetamol in adults?",
-            "How to manage high blood pressure naturally?",
-            "What are common remedies for severe stomach ache and gastritis?",
-            "How to improve sleep quality and overcome insomnia?",
-            "What are the side effects of Amoxicillin antibiotic?",
-            "What are the warning signs of a stroke?",
-            "How to treat skin rashes and itching at home?",
-            "How to reduce high cholesterol levels through diet?",
-            "What causes joint pain in fingers and knees?",
-            "What are the primary causes and treatments for asthma attacks?"
-        ]
-
-        # 1. Match short query completions where a word starts with prefix
-        for item in short_completions:
-            words = item.lower().split()
-            if any(w.startswith(clean_pfx) for w in words) or item.lower().startswith(clean_pfx):
-                if item not in seen:
-                    seen.add(item)
-                    suggestions.append(item)
-                    if len(suggestions) >= limit:
-                        return suggestions
-
-        # 2. Match core medical questions
-        for q_item in core_medical_queries:
-            q_words = q_item.lower().split()
-            if any(w.startswith(clean_pfx) for w in q_words) or clean_pfx in q_item.lower():
-                if q_item not in seen:
-                    seen.add(q_item)
-                    suggestions.append(q_item)
-                    if len(suggestions) >= limit:
-                        return suggestions
-
-        # 3. Match Hinglish lexicon terms & translations
-        if len(suggestions) < limit and hasattr(self, 'hinglish_expander'):
-            for src_phrase, eng_terms in self.hinglish_expander.term_map.items():
-                if src_phrase.startswith(clean_pfx) or any(t.startswith(clean_pfx) for t in eng_terms):
-                    phrase_label = f"{src_phrase} ({', '.join(eng_terms)})"
-                    if src_phrase not in seen:
-                        seen.add(src_phrase)
-                        suggestions.append(src_phrase)
-                        if len(suggestions) >= limit:
-                            return suggestions
-
-        # 4. Match dataset question titles
-        if len(suggestions) < limit:
-            for chunk in self.chunks:
-                q_title = chunk.get("question", "")
-                clean_title = re.sub(r'\s*\(Case\s*#\d+\)', '', q_title).strip()
-                t_words = clean_title.lower().split()
-                if any(w.startswith(clean_pfx) for w in t_words):
-                    if clean_title not in seen:
-                        seen.add(clean_title)
-                        suggestions.append(clean_title)
-                        if len(suggestions) >= limit:
-                            return suggestions
-
-        # 5. Match vocabulary terms across corpus
-        if len(suggestions) < limit:
-            for chunk in self.chunks:
-                words = chunk.get("text", "").split() + chunk.get("question", "").split()
-                for w in words:
-                    clean_w = "".join(c for c in w.lower() if c.isalnum())
-                    if clean_w.startswith(clean_pfx) and len(clean_w) >= len(clean_pfx) and clean_w not in seen:
-                        seen.add(clean_w)
-                        suggestions.append(clean_w)
-                        if len(suggestions) >= limit:
-                            return suggestions
-
-        return suggestions[:limit]
+        if getattr(self, "_suggest_index", None) is None:
+            from backend.ir import suggest
+            self._suggest_index = suggest.build(self.chunks, self.link_graph, self.hinglish_expander.term_map, self.COMMON_SEARCHES)
+        return self._suggest_index.suggest(prefix, limit=limit, speller=self.speller)
 
 
 # Singleton pipeline instance

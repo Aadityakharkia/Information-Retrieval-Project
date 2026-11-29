@@ -127,6 +127,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const engine = GENERATOR_LABELS[data.generator];
     tagModel.textContent = data.local_only ? `Model: ${engine || "local"} (this computer)` : engine ? `Model: ${data.model} (${engine})` : `Model: ${data.model}`;
     tagMemory.hidden = !data.memory_used;
+    renderSpelling(data);
     const fb = (data.inspector && data.inspector.feedback) || {};
     document.getElementById("tagFeedback").hidden = !(fb.applied && fb.mode === "explicit");
     document.getElementById("inspectorFeedback").textContent = fb.applied
@@ -148,7 +149,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     // Answer Badge
-    if (data.status === "abstained") {
+    if (data.status === "out_of_scope") {
+      answerStatusBadge.className = "answer-badge badge-not-found";
+      answerStatusBadge.textContent = "Out of scope";
+    } else if (data.status === "abstained") {
       answerStatusBadge.className = "answer-badge badge-not-found";
       answerStatusBadge.textContent = "Abstained (I don't know)";
     } else if (data.status === "self_harm") {
@@ -168,6 +172,21 @@ document.addEventListener("DOMContentLoaded", async () => {
         </div>
       `;
       sourcesContainer.innerHTML = "<p class='stagger-item text-subtitle'>No reference context needed for safety guidance.</p>";
+      return;
+    }
+
+    if (data.status === "out_of_scope") {
+      sentencesContainer.innerHTML = `
+        <div class="stagger-item" style="background:#f9f9fb; padding:28px; border-radius:20px; border:1px solid var(--border-light);">
+          <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+            <i class="fa-solid fa-circle-info" style="color:#888888; font-size:1.2rem;"></i>
+            <h3 style="color:var(--text-pure); font-size:1.35rem; font-weight:800; letter-spacing:-0.02em;">This question is outside HealthNest's scope.</h3>
+          </div>
+          <p style="font-size:0.95rem; color:var(--text-muted); line-height:1.6;">
+            HealthNest answers health and medical questions only, such as symptoms, conditions, medicines, tests and treatments.
+          </p>
+        </div>`;
+      sourcesContainer.innerHTML = "<p class='stagger-item text-subtitle'>No medical pages were used.</p>";
       return;
     }
 
@@ -351,6 +370,37 @@ document.addEventListener("DOMContentLoaded", async () => {
       e.target.textContent = "Refine results";
     }
   });
+
+  /**
+   * "Showing results for hemoglobin · Search instead for heomoglobin" when the server corrected a spelling
+   * (backend/ir/spelling.py), and "Wikipedia suggested ..." when Wikipedia's own suggestion was used.
+   */
+  function renderSpelling(data) {
+    const note = document.getElementById("spellingNote");
+    note.replaceChildren();
+    if (data.spelling) {
+      const strong = document.createElement("strong");
+      strong.textContent = data.spelling.corrected;
+      const again = document.createElement("button");
+      again.type = "button";
+      again.className = "link-btn";
+      again.textContent = data.spelling.original;
+      again.addEventListener("click", async () => {
+        again.disabled = true;
+        try {
+          renderAnswerData(await askQuestion({ ...payload, spell_correct: false, save_history: false }));
+        } catch (err) {
+          note.textContent = err.message;
+        }
+      });
+      note.append("Showing results for ", strong, ". Search instead for ", again);
+    } else if (data.wikipedia_suggestion) {
+      const strong = document.createElement("strong");
+      strong.textContent = data.wikipedia_suggestion;
+      note.append("Wikipedia found nothing for the words as typed, so it searched for ", strong, ".");
+    }
+    note.hidden = !note.childNodes.length;
+  }
 
   /**
    * One quiet line of related topics under the answer ("Related: A · B · C").
