@@ -1,6 +1,6 @@
 """
 backend/memory/store.py
-Private per-patient storage (SQLite): prescription text and search history.
+Private per-patient storage (SQLite): prescription text, health profile and search history.
 
 The browser holds a random token in an HttpOnly cookie; only its SHA-256 is stored here, so the
 database alone cannot be used to impersonate a patient. Every query is scoped by patient id.
@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE TABLE IF NOT EXISTS history (
   id INTEGER PRIMARY KEY AUTOINCREMENT, patient TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
   query TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, UNIQUE(patient, query));
+CREATE TABLE IF NOT EXISTS profiles (
+  patient TEXT PRIMARY KEY REFERENCES patients(id) ON DELETE CASCADE,
+  name TEXT, gender TEXT, age INTEGER, height_cm REAL, weight_kg REAL, updated REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_doc_patient ON documents(patient);
 CREATE INDEX IF NOT EXISTS idx_hist_patient ON history(patient, created);
 """
@@ -77,6 +80,28 @@ class PatientStore:
     def delete_document(self, pid: str, doc_id: int) -> bool:
         with self._db() as con:
             return con.execute("DELETE FROM documents WHERE patient=? AND id=?", (pid, doc_id)).rowcount > 0
+
+    # --- health profile ---------------------------------------------------
+    PROFILE_FIELDS = ("name", "gender", "age", "height_cm", "weight_kg")
+
+    def profile(self, pid: Optional[str]) -> Optional[Dict[str, Any]]:
+        if not pid:
+            return None
+        with self._db() as con:
+            row = con.execute("SELECT name, gender, age, height_cm, weight_kg, updated FROM profiles WHERE patient=?", (pid,)).fetchone()
+            return dict(row) if row else None
+
+    def save_profile(self, pid: str, values: Dict[str, Any]) -> None:
+        with self._db() as con:
+            self._ensure(con, pid)
+            cols = self.PROFILE_FIELDS
+            con.execute(f"INSERT INTO profiles(patient, {', '.join(cols)}, updated) VALUES (?, {', '.join('?' * len(cols))}, ?) "
+                        f"ON CONFLICT(patient) DO UPDATE SET {', '.join(f'{c}=excluded.{c}' for c in cols)}, updated=excluded.updated",
+                        (pid, *[values.get(c) for c in cols], time.time()))
+
+    def delete_profile(self, pid: str) -> bool:
+        with self._db() as con:
+            return con.execute("DELETE FROM profiles WHERE patient=?", (pid,)).rowcount > 0
 
     # --- search history --------------------------------------------------
     def add_search(self, pid: str, query: str, status: str) -> None:

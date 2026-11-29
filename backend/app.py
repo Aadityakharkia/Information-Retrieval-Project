@@ -8,6 +8,9 @@ Endpoints
   POST /api/ask           full RAG answer (retrieve -> abstain? -> generate -> verify)
   GET  /api/suggest?q=    type-ahead suggestions
   GET  /api/search?q=     retrieval-only results
+  GET  /api/classify?q=   query understanding: medical category (Naive Bayes + kNN) and question type
+  GET  /api/cluster?q=    K-Means / HAC topic clusters of the retrieved passages
+  GET/PUT/DELETE /api/profile   the patient's health profile (name, gender, age, height, weight -> BMI)
   GET  /api/library       paginated corpus browser
   GET  /api/models        selectable LLM models
   GET  /api/eval/summary  retrieval benchmark report card
@@ -27,6 +30,7 @@ from urllib.parse import urlparse
 from flask import Flask, g, jsonify, request, send_from_directory
 
 import config
+from backend.memory import profile as health_profile
 from backend.memory import report
 from backend.memory.prescription import PdfError, extract_pdf, medicines
 from backend.memory.store import PatientStore, patient_id
@@ -143,6 +147,7 @@ def api_ask():
 
     model = data.get("model") or config.DEFAULT_MODEL
     pid = _current_patient(create=True)
+    profile = store.profile(pid) if data.get("use_profile", True) else None
     try:
         result = pipeline.ask(
             question=question,
@@ -158,6 +163,8 @@ def api_ask():
             feedback=feedback,
             pseudo_feedback=bool(data.get("pseudo_feedback", config.PRF_DEFAULT)),
             spell_correct=bool(data.get("spell_correct", config.SPELL_CORRECT_DEFAULT)),
+            profile=profile,
+            translate=bool(data.get("translate", True)),
         )
         # Crisis searches are never kept in the history.
         if result["status"] != "self_harm" and data.get("save_history", True):
@@ -171,16 +178,50 @@ def api_ask():
 # ----------------------------------------------------------------------------
 # Private patient memory
 # ----------------------------------------------------------------------------
-def _doc_json(d):
-    return {"id": d["id"], "filename": d["filename"], "pages": d["pages"], "created": d["created"],
-            "kind": "report" if report.is_report(d["text"]) else "prescription",
-            "medicines": medicines(d["text"]), "tests": [r["name"] for r in report.rows(d["text"])], "text": d["text"]}
+def _doc_json(d, gender=None):
+    kind = "report" if report.is_report(d["text"]) else "prescription"
+    return {"id": d["id"], "filename": d["filename"], "pages": d["pages"], "created": d["created"], "kind": kind,
+            "medicines": medicines(d["text"]), "tests": [r["name"] for r in report.rows(d["text"])], "text": d["text"],
+            "analysis": report.analyse(d["text"], gender=gender) if kind == "report" else None}
+
+
+def _gender(pid):
+    p = store.profile(pid)
+    return p.get("gender") if p else None
 
 
 @app.get("/api/documents")
 def api_documents():
     pid = _current_patient()
-    return jsonify({"documents": [_doc_json(d) for d in store.documents(pid)] if pid else []})
+    gender = _gender(pid)
+    return jsonify({"documents": [_doc_json(d, gender) for d in store.documents(pid)] if pid else []})
+
+
+def _profile_json(p):
+    return {"profile": p, "bmi": health_profile.bmi(p), "summary": health_profile.summary(p),
+            "groups": health_profile.groups(p)[0] if p else []}
+
+
+@app.get("/api/profile")
+def api_profile():
+    return jsonify(_profile_json(store.profile(_current_patient())))
+
+
+@app.put("/api/profile")
+def api_save_profile():
+    try:
+        values = health_profile.clean(request.get_json(silent=True))
+    except health_profile.ProfileError as exc:
+        return _error(str(exc))
+    pid = _current_patient(create=True)
+    store.save_profile(pid, values)
+    return jsonify(_profile_json(store.profile(pid)))
+
+
+@app.delete("/api/profile")
+def api_delete_profile():
+    pid = _current_patient()
+    return jsonify({"deleted": bool(pid) and store.delete_profile(pid)})
 
 
 @app.post("/api/documents")
@@ -201,7 +242,7 @@ def api_upload_document():
     name = os.path.basename(upload.filename.replace("\\", "/"))[:120] or "document.pdf"
     doc_id = store.add_document(pid, name, pages, text)
     doc = next(d for d in store.documents(pid) if d["id"] == doc_id)
-    return jsonify(_doc_json(doc)), 201
+    return jsonify(_doc_json(doc, _gender(pid))), 201
 
 
 @app.delete("/api/documents/<int:doc_id>")
@@ -262,6 +303,35 @@ def api_search():
         return _error(f"Unknown retriever '{retriever}'. Choose from {list(RETRIEVER_TYPES)}.")
     results = pipeline.search(q, retriever_type=retriever, top_k=_int_arg(request.args.get("top_k"), 5, 1, 10))
     return jsonify({"query": q, "count": len(results), "results": results})
+
+
+@app.get("/api/classify")
+def api_classify():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return _error("Query parameter 'q' is required.")
+    if len(q) > 500:
+        return _error("Query is too long (max 500 characters).")
+    return jsonify({"query": q, **pipeline.classify(q)})
+
+
+@app.get("/api/cluster")
+def api_cluster():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return _error("Query parameter 'q' is required.")
+    retriever = request.args.get("retriever", "hybrid")
+    if retriever not in RETRIEVER_TYPES:
+        return _error(f"Unknown retriever '{retriever}'. Choose from {list(RETRIEVER_TYPES)}.")
+    method = request.args.get("method", "kmeans")
+    if method not in ("kmeans", "hac"):
+        return _error("Parameter 'method' must be 'kmeans' or 'hac'.")
+    k = _int_arg(request.args.get("k"), config.KMEANS_DEFAULT_K, 2, 6)
+    try:
+        return jsonify({"query": q, **pipeline.cluster(q, retriever_type=retriever, k=k, method=method)})
+    except Exception:
+        logger.exception("/api/cluster failed")
+        return _error("Clustering failed.", 500)
 
 
 @app.get("/api/library")
@@ -335,6 +405,7 @@ def api_health():
         "dense_loaded": pipeline.dense_retriever is not None and pipeline.dense_retriever.embeddings is not None,
         "default_model": config.DEFAULT_MODEL,
         "groq_configured": bool(config.GROQ_API_KEY),
+        "classifiers_ready": pipeline.classifiers_ready,
     })
 
 

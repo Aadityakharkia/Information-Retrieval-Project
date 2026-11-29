@@ -11,6 +11,7 @@ Implements:
 Lecture Concepts: Semantic Search, Dense Vector Space, Cosine Similarity via Matrix Operations.
 """
 
+import threading
 import logging
 from pathlib import Path
 from typing import List, Dict, Any, Optional
@@ -19,6 +20,9 @@ from sentence_transformers import SentenceTransformer
 import config
 
 logger = logging.getLogger(__name__)
+
+
+_MODEL_LOCK = threading.RLock()
 
 
 class DenseRetriever:
@@ -37,8 +41,19 @@ class DenseRetriever:
     def _get_model(self) -> SentenceTransformer:
         """Lazy loader for SentenceTransformer model."""
         if self._model is None:
-            logger.info(f"Loading SentenceTransformer model '{self.model_name}'...")
-            self._model = SentenceTransformer(self.model_name)
+            with _MODEL_LOCK:
+                if self._model is None:
+                    logger.info(f"Loading SentenceTransformer model '{self.model_name}'...")
+                    model = SentenceTransformer(self.model_name)
+                    # Flask serves requests on several threads; the Apple MPS (GPU) backend aborts the whole
+                    # process when two threads encode at once, so every encode() goes through one lock.
+                    raw_encode = model.encode
+
+                    def encode(*args, **kwargs):
+                        with _MODEL_LOCK:
+                            return raw_encode(*args, **kwargs)
+                    model.encode = encode
+                    self._model = model
         return self._model
 
     def build_and_cache(

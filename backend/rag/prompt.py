@@ -21,6 +21,8 @@ STRICT GENERATION RULES:
 3. Every single sentence MUST express a single clear fact and end with a citation marker like [1] or [2] corresponding to the reference page used.
 4. If the provided reference pages do NOT contain enough information to answer the question, reply EXACTLY with:
 "I don't know based on the provided pages."
+5. ALWAYS write the answer in ENGLISH, even when the question is in Hindi or Hinglish. Each English sentence is
+fact-checked against the English pages and then translated for the patient by a separate step.
 """
 
 
@@ -49,7 +51,7 @@ def format_rag_prompt(
     user_content = (
         f"Context Pages:\n{context_text}\n\n"
         f"User Health Question: {question}{concept_hint}\n\n"
-        f"Instructions: Write a concise, factual answer where EVERY sentence ends with a citation [n]. "
+        f"Instructions: Write a concise, factual answer IN ENGLISH where EVERY sentence ends with a citation [n]. "
         f"If context is insufficient, output EXACTLY 'I don't know based on the provided pages.'"
     )
 

@@ -56,9 +56,13 @@
             <option value="off">No link analysis</option>
           </select>
         </label>
+        <span class="meta-pill meta-pill-dark" id="tagTopic" hidden></span>
+        <span class="meta-pill" id="tagIntent" hidden></span>
+        <span class="meta-pill meta-pill-profile" id="tagProfile" hidden></span>
         <span class="meta-pill" id="tagFeedback" hidden>Refined with your feedback</span>
         <span class="meta-pill" id="tagMemory" hidden>Used your documents · stayed on this computer</span>
         <span class="meta-pill" id="tagStatus">Status: PROCESSING...</span>
+        <a class="meta-pill meta-pill-link" href="#explore" id="tagExplore"><i class="fa-solid fa-flask" aria-hidden="true"></i> Explore this search</a>
       </div>
     </div>
 
@@ -129,6 +133,9 @@
         </div>
       </div>
 
+      <!-- Personalised for the patient's profile and reports -->
+      <section id="personalCard" class="personal-card" aria-labelledby="personalTitle" hidden></section>
+
       <!-- Reference Context Pages (Sources) -->
       <div style="margin-top: 3rem;">
         <h2 class="text-massive" style="font-size: 2rem; margin-bottom: 1.5rem;">Reference Context Pages</h2>
@@ -138,46 +145,119 @@
           <button type="button" class="link-btn" id="btnClearMarks">Clear</button>
         </div>
         <div id="sourcesContainer"></div>
-        <p id="inspectorFeedback" class="private-meta" style="margin-top:0.5rem;"></p>
       </div>
 
-      <!-- Deep IR Inspector 3-Col Grid -->
-      <div class="answer-hero-header" style="margin-top: 3rem;">
-        <h3 style="font-size: 1.35rem; font-weight: 800; margin-bottom: 0.5rem; color: var(--text-pure);">
-          Information Retrieval Inspector
-        </h3>
-        <p class="text-subtitle">
-          Side-by-side comparison of sparse keyword ranking (lnc.ltc), dense semantic embeddings (MiniLM), Reciprocal Rank Fusion (RRF k=60), and link analysis over topics that mention each other.
-        </p>
-
-        <div class="inspector-grid">
-          <div class="inspector-card">
-            <h4>Sparse Top-5 (TF-IDF lnc.ltc)</h4>
-            <ul id="inspectorSparseList"></ul>
-          </div>
-          <div class="inspector-card">
-            <h4>Dense Top-5 (MiniLM Embeddings)</h4>
-            <ul id="inspectorDenseList"></ul>
-          </div>
-          <div class="inspector-card">
-            <h4>Fused Top-5 (Hybrid RRF k=60)</h4>
-            <ul id="inspectorFusedList"></ul>
-          </div>
-          <div class="inspector-card">
-            <h4>Top PageRank (retrieved topics)</h4>
-            <ul id="inspectorPageRankList"></ul>
-          </div>
-          <div class="inspector-card">
-            <h4>HITS Authorities</h4>
-            <ul id="inspectorAuthorityList"></ul>
-          </div>
-          <div class="inspector-card">
-            <h4>HITS Hubs</h4>
-            <ul id="inspectorHubList"></ul>
+      <!-- Explore this search: query understanding, clusters, retrieval models, link analysis, feedback -->
+      <section class="answer-hero-header explore-panel" id="explore" style="margin-top: 3rem;" aria-labelledby="exploreTitle">
+        <div class="explore-head">
+          <div>
+            <h3 id="exploreTitle" class="explore-title">Explore this search</h3>
+            <p class="text-subtitle">How HealthNest understood, retrieved, grouped and ranked the pages for this question. Every number below is computed live from the index.</p>
           </div>
         </div>
-        <p id="inspectorRelated" class="private-meta" style="margin-top:1rem;"></p>
-      </div>
+
+        <div class="explore-tabs" role="tablist" aria-label="Explore this search">
+          <button class="explore-tab active" role="tab" aria-selected="true" aria-controls="xp-understand" id="xt-understand" data-tab="understand"><i class="fa-solid fa-brain" aria-hidden="true"></i> Understanding</button>
+          <button class="explore-tab" role="tab" aria-selected="false" aria-controls="xp-clusters" id="xt-clusters" data-tab="clusters"><i class="fa-solid fa-circle-nodes" aria-hidden="true"></i> Topic clusters</button>
+          <button class="explore-tab" role="tab" aria-selected="false" aria-controls="xp-retrieval" id="xt-retrieval" data-tab="retrieval"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Retrieval models</button>
+          <button class="explore-tab" role="tab" aria-selected="false" aria-controls="xp-links" id="xt-links" data-tab="links"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> PageRank &amp; HITS</button>
+          <button class="explore-tab" role="tab" aria-selected="false" aria-controls="xp-feedback" id="xt-feedback" data-tab="feedback"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Feedback</button>
+        </div>
+
+        <!-- Understanding -->
+        <div class="explore-pane active" role="tabpanel" id="xp-understand" aria-labelledby="xt-understand">
+          <div class="understand-grid">
+            <div class="inspector-card">
+              <h4>Medical topic <span class="h4-sub">fused kNN + Naive Bayes</span></h4>
+              <div id="xpTopics" class="prob-list"></div>
+            </div>
+            <div class="inspector-card">
+              <h4>Question type <span class="h4-sub">Multinomial Naive Bayes</span></h4>
+              <div id="xpQtype" class="prob-list"></div>
+            </div>
+            <div class="inspector-card">
+              <h4>Classifier votes</h4>
+              <div id="xpVotes" class="vote-table"></div>
+            </div>
+          </div>
+          <p class="explore-note"><strong>Naive Bayes:</strong> log P(c) + &Sigma; log P(t|c), Lidstone &alpha;=1, trained on MedQuAD focus areas and 16k labelled question types.
+            <strong>kNN (vector space):</strong> lnc vectors, cosine-weighted vote of the 5 nearest training questions. The fused topic adds how much of the topic's name the query covers.</p>
+        </div>
+
+        <!-- Topic clusters -->
+        <div class="explore-pane" role="tabpanel" id="xp-clusters" aria-labelledby="xt-clusters" hidden>
+          <div class="cluster-controls">
+            <div class="seg" role="group" aria-label="Clustering method">
+              <button type="button" class="seg-btn active" data-method="kmeans">K-Means</button>
+              <button type="button" class="seg-btn" data-method="hac">HAC (average link)</button>
+            </div>
+            <div class="seg" role="group" aria-label="Number of clusters">
+              <span class="seg-label">k</span>
+              <button type="button" class="seg-btn" data-k="2">2</button>
+              <button type="button" class="seg-btn active" data-k="3">3</button>
+              <button type="button" class="seg-btn" data-k="4">4</button>
+              <button type="button" class="seg-btn" data-k="5">5</button>
+            </div>
+            <span id="clusterMeta" class="private-meta"></span>
+          </div>
+          <div id="clusterGrid" class="cluster-grid-x"><p class="private-meta">Open this tab to group the top 10 retrieved pages by topic.</p></div>
+          <p class="explore-note"><strong>K-Means:</strong> Lloyd iterations on cosine distance with K-Means++ seeding. <strong>HAC:</strong> bottom-up merging with average linkage (UPGMA), cut at k clusters. Cluster names are the heaviest centroid terms. Click a page to ask about it.</p>
+        </div>
+
+        <!-- Retrieval models -->
+        <div class="explore-pane" role="tabpanel" id="xp-retrieval" aria-labelledby="xt-retrieval" hidden>
+          <div class="inspector-grid">
+            <div class="inspector-card">
+              <h4>Sparse Top-5 (TF-IDF lnc.ltc)</h4>
+              <ul id="inspectorSparseList"></ul>
+            </div>
+            <div class="inspector-card">
+              <h4>Dense Top-5 (MiniLM Embeddings)</h4>
+              <ul id="inspectorDenseList"></ul>
+            </div>
+            <div class="inspector-card">
+              <h4>Fused Top-5 (Hybrid RRF k=60)</h4>
+              <ul id="inspectorFusedList"></ul>
+            </div>
+          </div>
+          <p class="explore-note">Side-by-side comparison of sparse keyword ranking (lnc.ltc), dense semantic embeddings (MiniLM) and Reciprocal Rank Fusion (RRF k=60). Change the model from the search bar on the home page.</p>
+        </div>
+
+        <!-- Link analysis -->
+        <div class="explore-pane" role="tabpanel" id="xp-links" aria-labelledby="xt-links" hidden>
+          <div class="inspector-grid">
+            <div class="inspector-card">
+              <h4>Top PageRank (retrieved topics)</h4>
+              <ul id="inspectorPageRankList"></ul>
+            </div>
+            <div class="inspector-card">
+              <h4>HITS Authorities</h4>
+              <ul id="inspectorAuthorityList"></ul>
+            </div>
+            <div class="inspector-card">
+              <h4>HITS Hubs</h4>
+              <ul id="inspectorHubList"></ul>
+            </div>
+          </div>
+          <p id="inspectorRelated" class="private-meta" style="margin-top:1rem;"></p>
+          <p class="explore-note"><strong>PageRank:</strong> power iteration, d=0.85, over topics whose pages mention each other. <strong>HITS:</strong> authority &larr; A<sup>T</sup>&middot;hub, hub &larr; A&middot;authority on the query's base set. Change the mix with the "Ranking" selector above.</p>
+        </div>
+
+        <!-- Feedback -->
+        <div class="explore-pane" role="tabpanel" id="xp-feedback" aria-labelledby="xt-feedback" hidden>
+          <div class="feedback-explain">
+            <div>
+              <h4>Rocchio relevance feedback</h4>
+              <p class="text-subtitle" style="font-size:0.9rem;">q<sub>m</sub> = &alpha;&middot;q<sub>0</sub> + &beta;&middot;&mu;(D<sub>r</sub>) &minus; &gamma;&middot;&mu;(D<sub>nr</sub>) &nbsp;(&alpha;=1, &beta;=0.75, &gamma;=0.15). Mark pages above with <em>More like this</em> / <em>Not relevant</em>, then <em>Refine results</em>.</p>
+            </div>
+            <div class="feedback-actions">
+              <button type="button" class="btn-pill btn-outline" id="btnPseudo"><i class="fa-solid fa-robot" aria-hidden="true"></i>&nbsp; Auto-refine (pseudo feedback)</button>
+              <p class="private-meta">Treats the top 3 pages as relevant, only when the first search was confident.</p>
+            </div>
+          </div>
+          <p id="inspectorFeedback" class="feedback-result"></p>
+        </div>
+      </section>
     </section>
   </main>
 

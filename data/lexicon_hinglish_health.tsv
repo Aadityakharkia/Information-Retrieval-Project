@@ -119,3 +119,305 @@ acidity ka ilaj	antacids, heartburn treatment, acid reflux relief
 गठिया	arthritis, joint pain
 कोलेस्ट्रॉल	cholesterol, lipids
 दमा	asthma, breathing difficulty
+# ---------------------------------------------------------------------------
+# Extended coverage (Devanagari + common Roman spellings). Question words map to the words MedQuAD titles use.
+# ---------------------------------------------------------------------------
+# question words
+लक्षण	symptoms, signs
+संकेत	signs, symptoms
+इलाज	treatment, remedies, cure
+उपाय	remedies, treatment, relief
+upay	remedies, treatment, relief
+उपचार	treatment, therapy
+कारण	causes
+वजह	causes
+wajah	causes
+vajah	causes
+बचाव	prevention
+रोकथाम	prevention
+जांच	diagnosis, test
+जाँच	diagnosis, test
+janch	diagnosis, test
+jaanch	diagnosis, test
+दुष्प्रभाव	side effects
+nuksan	side effects
+नुकसान	side effects
+fayde	benefits, uses
+फायदे	benefits, uses
+खुराक	dosage, dose
+khurak	dosage, dose
+घरेलू उपाय	home remedies
+gharelu upay	home remedies
+क्या खाएं	diet, foods to eat
+kya khaye	diet, foods to eat
+kya khana chahiye	diet, foods to eat
+परहेज	foods to avoid, diet
+parhej	foods to avoid, diet
+parhez	foods to avoid, diet
+# general symptoms
+बुखार	fever
+तेज बुखार	high fever
+bukhaar	fever
+sardi	cold, common cold
+सर्दी	cold, common cold
+जुकाम	common cold, cold, runny nose
+zukam	common cold, cold, runny nose
+nazla	common cold, runny nose
+खांसी	cough
+खाँसी	cough
+khasi	cough
+sukhi khansi	dry cough
+सूखी खांसी	dry cough
+balgam	phlegm, mucus, cough
+बलगम	phlegm, mucus, cough
+गले में खराश	sore throat
+gale me kharash	sore throat
+gala dard	sore throat
+गला दर्द	sore throat
+सिरदर्द	headache
+सर दर्द	headache
+सिर में दर्द	headache
+sir me dard	headache
+sar me dard	headache
+आधासीसी	migraine
+adhasisi	migraine
+चक्कर	dizziness, vertigo
+चक्कर आना	dizziness, vertigo
+chakkar aana	dizziness, vertigo
+थकान	fatigue, tiredness
+कमजोरी	weakness, fatigue
+कमज़ोरी	weakness, fatigue
+उल्टी	vomiting, nausea
+ulti	vomiting, nausea
+उबकाई	nausea
+जी मिचलाना	nausea
+ji michlana	nausea
+दस्त	diarrhea, loose motions
+loose motion	diarrhea
+loose motions	diarrhea
+कब्ज	constipation
+kabj	constipation
+कब्ज़	constipation
+गैस	gas, bloating, flatulence
+pet me gas	gas, bloating, flatulence
+एसिडिटी	acidity, acid reflux, heartburn
+सीने में जलन	heartburn, acid reflux
+पेट दर्द	abdominal pain, stomach ache
+पेट खराब	upset stomach, diarrhea, indigestion
+अपच	indigestion, dyspepsia
+apach	indigestion, dyspepsia
+बदहजमी	indigestion
+badhazmi	indigestion
+भूख न लगना	loss of appetite
+सूजन	swelling, inflammation
+खुजली	itching, pruritus
+चकत्ते	rash, skin rash
+दाने	rash, pimples
+मुंहासे	acne, pimples
+मुँहासे	acne, pimples
+muhase	acne, pimples
+munhase	acne, pimples
+pimple	acne, pimples
+pimples	acne, pimples
+दाद	ringworm, fungal skin infection
+daad	ringworm, fungal skin infection
+बाल झड़ना	hair loss, alopecia
+baal girna	hair loss, alopecia
+रूसी	dandruff
+rusi	dandruff
+नींद न आना	insomnia, sleep problems
+अनिद्रा	insomnia
+neend nahi aati	insomnia, sleep problems
+खर्राटे	snoring, sleep apnea
+kharrate	snoring, sleep apnea
+सांस फूलना	shortness of breath, breathlessness
+साँस लेने में तकलीफ	breathing difficulty, shortness of breath
+सीने में दर्द	chest pain
+chati me dard	chest pain
+कमर दर्द	back pain, low back pain
+kamar dard	back pain, low back pain
+peeth dard	back pain
+पीठ दर्द	back pain
+गर्दन दर्द	neck pain
+gardan dard	neck pain
+घुटने में दर्द	knee pain
+ghutne me dard	knee pain
+जोड़ों में दर्द	joint pain, arthritis
+jodon me dard	joint pain, arthritis
+jodo ka dard	joint pain, arthritis
+मांसपेशियों में दर्द	muscle pain
+दांत दर्द	toothache
+कान दर्द	earache, ear pain
+kaan me dard	earache, ear pain
+आंख	eye, eyes
+आँख	eye, eyes
+aankh	eye, eyes
+aankhen	eyes
+आंख लाल	red eye, conjunctivitis
+aankh lal	red eye, conjunctivitis
+aankh aana	conjunctivitis, pink eye
+aankh me jalan	eye irritation, dry eye
+धुंधला दिखना	blurred vision
+dhundhla dikhna	blurred vision
+नाक बहना	runny nose
+naak behna	runny nose
+naak band	nasal congestion, stuffy nose
+पेशाब में जलन	burning urination, urinary tract infection
+peshab me jalan	burning urination, urinary tract infection
+baar baar peshab	frequent urination
+बार बार पेशाब	frequent urination
+खून आना	bleeding
+khoon aana	bleeding
+मासिक धर्म	menstruation, periods
+masik dharm	menstruation, periods
+period me dard	menstrual cramps, period pain
+पीरियड्स में दर्द	menstrual cramps, period pain
+अनियमित पीरियड्स	irregular periods
+anyamit periods	irregular periods
+# conditions
+मधुमेह	diabetes
+डायबिटीज	diabetes
+शुगर	diabetes, blood sugar
+उच्च रक्तचाप	high blood pressure, hypertension
+हाई बीपी	high blood pressure, hypertension
+बीपी	blood pressure
+bp	blood pressure
+low bp	low blood pressure, hypotension
+निम्न रक्तचाप	low blood pressure, hypotension
+दिल का दौरा	heart attack
+हार्ट अटैक	heart attack
+dil ka daura	heart attack
+दिल की बीमारी	heart disease
+dil ki bimari	heart disease
+लकवा	stroke, paralysis
+अस्थमा	asthma
+टीबी	tuberculosis
+tb	tuberculosis
+क्षय रोग	tuberculosis
+पीलिया	jaundice, hepatitis
+piliya	jaundice, hepatitis
+peeliya	jaundice, hepatitis
+डेंगू	dengue
+dengu	dengue
+मलेरिया	malaria
+maleria	malaria
+टाइफाइड	typhoid
+taifaid	typhoid
+चिकनगुनिया	chikungunya
+कोरोना	covid 19, coronavirus
+corona	covid 19, coronavirus
+निमोनिया	pneumonia
+गुर्दे की पथरी	kidney stones
+pathri	kidney stones
+पथरी	kidney stones, gallstones
+गुर्दे	kidney, kidneys
+किडनी	kidney
+जिगर	liver
+लिवर	liver
+थायराइड	thyroid
+खून की कमी	anemia
+एनीमिया	anemia
+khoon ki kami	anemia
+मोटापा	obesity, overweight
+वजन कम करना	weight loss
+vajan kam karna	weight loss
+wajan kam	weight loss
+वजन बढ़ना	weight gain
+कैंसर	cancer
+स्तन कैंसर	breast cancer
+गठिया	arthritis, gout
+gathiya	arthritis, gout
+बवासीर	piles, hemorrhoids
+bawasir	piles, hemorrhoids
+bavasir	piles, hemorrhoids
+माइग्रेन	migraine
+डिप्रेशन	depression
+अवसाद	depression
+तनाव	stress, anxiety
+tanav	stress, anxiety
+chinta	anxiety
+चिंता	anxiety
+घबराहट	anxiety, panic
+ghabrahat	anxiety, panic
+मिर्गी	epilepsy, seizures
+mirgi	epilepsy, seizures
+दौरा पड़ना	seizure
+एलर्जी	allergy
+चिकनपॉक्स	chickenpox
+chechak	chickenpox
+चेचक	chickenpox, smallpox
+खसरा	measles
+khasra	measles
+कुपोषण	malnutrition
+गर्भावस्था	pregnancy
+garbhavastha	pregnancy
+प्रेगनेंसी	pregnancy
+बच्चे	children
+बच्चों	children
+bachon	children
+bachche	children
+बुजुर्ग	older adults, elderly
+buzurg	older adults, elderly
+# body parts
+दिल	heart
+dil	heart
+फेफड़े	lungs
+पेट	stomach, abdomen
+त्वचा	skin
+हड्डी	bone, bones
+haddi	bone, bones
+दांत	teeth, tooth
+daant	teeth, tooth
+बाल	hair
+दिमाग	brain
+dimag	brain
+नस	nerve, vein
+# medicines and vitamins
+पैरासिटामोल	paracetamol, acetaminophen
+crocin	paracetamol, acetaminophen
+dolo	paracetamol, acetaminophen
+विटामिन डी	vitamin d
+vitamin d ki kami	vitamin d deficiency
+विटामिन बी12	vitamin b12
+आयरन	iron
+कैल्शियम	calcium
+इंसुलिन	insulin
+एंटीबायोटिक	antibiotics
+टीका	vaccine, vaccination
+tika	vaccine, vaccination
+# formal / Sanskrit-derived terms (the embedding model does not know these well)
+यकृत	liver
+वृक्क	kidney
+मूत्र	urine, urinary
+नेत्र	eye, eyes
+कर्ण	ear
+अस्थि	bone
+हृदय	heart
+रक्त	blood
+ज्वर	fever
+शोथ	inflammation, swelling
+हैजा	cholera
+मोतियाबिंद	cataract
+motiyabind	cataract
+सफेद दाग	vitiligo
+safed daag	vitiligo
+ब्रोंकाइटिस	bronchitis
+साइनस	sinusitis
+गाउट	gout
+सोरायसिस	psoriasis
+अल्सर	ulcer, ulcers
+त्वचा रोग	skin disease, skin conditions
+मूत्र मार्ग संक्रमण	urinary tract infection
+संक्रमण	infection
+sankraman	infection
+रोग	disease
+बीमारी	disease, illness
+bimari	disease, illness
+rog	disease
+हृदय रोग	heart disease
+नींद नहीं आती	insomnia, sleep problems
+नींद नहीं आना	insomnia, sleep problems
+neend na aana	insomnia, sleep problems
+bp high	high blood pressure, hypertension
+bp low	low blood pressure, hypotension
+sugar high	high blood sugar, diabetes

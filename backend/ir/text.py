@@ -53,6 +53,23 @@ HINGLISH_STOP_WORDS = {
     "voh", "mera", "meri", "mere", "aap", "tum", "hum", "sab", "kuch"
 }
 
+# Devanagari function words: they carry no medical meaning and never appear in the English passages.
+HINDI_STOP_WORDS = set("""
+का के की को में मे से पर है हैं था थी थे हो होता होती होते और या भी तो क्या क्यों कैसे कब कहाँ कहां कौन कौनसा कौनसी
+यह ये वह वो मेरा मेरी मेरे मुझे मैं हम आप तुम उसका उसकी उनके इस इसका इसकी इसके उस किस किसी कुछ सब बहुत ज्यादा ज़्यादा
+कम लिए लिये करें करे करना करते करता करती कर रहा रही रहे हुआ हुई हुए जाता जाती जाते जाए चाहिए सकता सकती सकते
+बताएं बताइए बताओ बारे एक दो वाला वाली वाले न नहीं ना जब तक अब फिर साथ बिना लेकिन पर अगर तो क्या हाल
+""".split())
+HINGLISH_STOP_WORDS |= HINDI_STOP_WORDS
+# Roman-script Hindi function words / verbs seen in real questions ("mujhe khansi hai kya karu")
+HINGLISH_STOP_WORDS |= {
+    "mujhe", "mujhko", "muje", "hame", "humein", "unko", "usko", "apne", "apna", "apni", "karu", "karun", "karoon", "karein", "kare",
+    "karen", "karna", "karni", "karte", "karta", "karti", "chahiye", "chaiye", "raha", "rahi", "rahe", "hota", "hoti", "hote", "lagta",
+    "lagti", "gaya", "gayi", "liye", "wala", "wali", "wale", "bahut", "jyada", "zyada", "sakta", "sakti", "sakte", "abhi",
+    "dino", "se", "bata", "batao", "bataye", "btao", "kaisa", "kaisi", "kitna", "kitni", "kyon", "kyu",
+    "jab", "tab", "agar", "lekin", "par", "nahi", "nahin", "na", "haan", "ji", "hua", "hui", "hue", "aata", "aati", "aate", "khaye",
+}
+
 ALL_STOP_WORDS = ENGLISH_STOP_WORDS.union(HINGLISH_STOP_WORDS)
 
 # Regex matching alphanumeric words plus Devanagari script range \u0900-\u097F
